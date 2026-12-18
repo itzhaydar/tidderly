@@ -2,6 +2,9 @@
   "name": "tidderly-web",
   "main": "src/worker.js",
   "compatibility_date": "2026-01-01",
+  "vars": {
+    "APP_ORIGIN": "https://tidderly-web.vercel.app"
+  },
   "assets": {
     "directory": "./public",
     "run_worker_first": ["/api/*"]
@@ -10,8 +13,7 @@
     {
       "binding": "DB",
       "database_name": "tidderly",
-      // Replace this with the Cloudflare D1 UUID before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f2a96c6e-3d5f-40f3-9c4d-432c926beee6",
       "migrations_dir": "migrations"
     }
   ]

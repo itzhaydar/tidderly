@@ -1,7 +1,8 @@
+const productionWorker = 'https://tidderly-web.tidderly-web.workers.dev';
+
 export default async function gateway(request, response) {
   response.setHeader('Cache-Control', 'no-store');
-  const worker = process.env.TIDDERLY_WORKER_URL;
-  if (!worker) return response.status(503).json({ error: 'The Tidderly API has not been configured.' });
+  const worker = process.env.TIDDERLY_WORKER_URL || productionWorker;
 
   const incoming = new URL(request.url, 'http://vercel.internal');
   const route = request.query.route;
