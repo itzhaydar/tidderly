@@ -1,3 +1,6 @@
+import { mingleTransport } from './mingle-access.js';
+export { MingleRoom } from './mingle-room.js';
+
 const encoder = new TextEncoder();
 const cookieName = 'tidderly_session';
 const sessionLifetime = 14 * 24 * 60 * 60;
@@ -250,6 +253,41 @@ async function postRoute(request, url, db, user, id, action) {
   throw new ApiError(405, 'Method not allowed.');
 }
 
+async function mingleTicket(db, user, url, env) {
+  let transport;
+  try {
+    transport = await mingleTransport(env);
+  } catch (error) {
+    console.error('Mingle TURN configuration failed', error);
+    throw new ApiError(503, 'Mingle is temporarily unavailable. Try again shortly.');
+  }
+  const token = random(32);
+  const timestamp = now();
+  await db.batch([
+    db.prepare('DELETE FROM mingle_tickets WHERE expires_at <= ?').bind(timestamp),
+    db.prepare('INSERT OR REPLACE INTO mingle_tickets VALUES (?, ?, ?)').bind(user.id, await digest(token), timestamp + 45)
+  ]);
+  const socket = new URL('/api/mingle/socket', url.origin);
+  socket.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  socket.searchParams.set('ticket', token);
+  return json({ socketUrl: socket.href, ...transport });
+}
+
+async function mingleSocket(request, url, db, env) {
+  if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json({ error: 'WebSocket required.' }, 426);
+  const origin = request.headers.get('Origin');
+  if (origin !== url.origin && origin !== env.APP_ORIGIN) throw new ApiError(403, 'Origin not allowed.');
+  const token = url.searchParams.get('ticket');
+  if (!/^[a-f0-9]{64}$/.test(token || '')) throw new ApiError(401, 'Invalid Mingle ticket.');
+  const ticket = await db.prepare('DELETE FROM mingle_tickets WHERE token_hash = ? AND expires_at > ? RETURNING user_id')
+    .bind(await digest(token), now()).first();
+  if (!ticket) throw new ApiError(401, 'Mingle ticket expired.');
+  const user = await db.prepare('SELECT username FROM users WHERE id = ?').bind(ticket.user_id).first();
+  if (!user) throw new ApiError(401, 'Sign in to continue.');
+  const headers = new Headers({ Upgrade: 'websocket', 'X-Mingle-User': ticket.user_id, 'X-Mingle-Name': user.username });
+  return env.MINGLE.getByName('matchmaking').fetch(new Request('https://mingle.internal/socket', { headers }));
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -268,9 +306,11 @@ export default {
         if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await digest(token)).run();
         return json({ user: null }, 200, { 'Set-Cookie': cookie('', 0, request) });
       }
+      if (pathname === '/api/mingle/socket' && method === 'GET') return await mingleSocket(request, url, db, env);
       const user = await currentUser(request, db);
       if (pathname === '/api/session' && method === 'GET') return json({ user });
       if (!user) throw new ApiError(401, 'Sign in to continue.');
+      if (pathname === '/api/mingle/ticket' && method === 'POST') return await mingleTicket(db, user, url, env);
       if (pathname === '/api/communities' && method === 'GET') {
         const { results } = await db.prepare(`SELECT ${communityColumns} FROM communities c ORDER BY c.name`).bind(user.id).all();
         return json({ communities: results });

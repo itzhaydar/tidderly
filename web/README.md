@@ -30,4 +30,8 @@ This first version uses username, email, and password sign-up with password hash
 
 ## Mingle
 
-The planned voice backend uses a Worker and a Durable Object for the matchmaking queue and WebSocket signaling. WebRTC carries one-to-one audio, with TURN for connections that need a relay. D1 can keep durable block and report records. This release does not collect microphone access or offer calls.
+Mingle uses the `MINGLE` SQLite Durable Object binding for a shared matchmaking queue and WebSocket signaling. The Worker issues one-use signaling tickets to signed-in users. Audio uses WebRTC, and D1 stores blocks and reports. No media is recorded. Reports are stored in `mingle_reports` for moderator review.
+
+Apply the D1 migration before deploying this Worker version. The Vercel gateway serves the ticket API, and browsers connect directly to the Worker for WebSockets. If you run a different Worker hostname, add its secure WebSocket origin to `connect-src` in `vercel.json`.
+
+For reliable cross-network calls and relay-only media, provision a Cloudflare Realtime TURN key and set the Worker secrets `MINGLE_TURN_KEY_ID` and `MINGLE_TURN_API_TOKEN`. The Worker exchanges these for short-lived browser credentials. Without both secrets the app uses Cloudflare STUN and direct peer connections. Some networks require TURN, and a direct call may expose network addresses to the other participant.

@@ -1,6 +1,9 @@
+import { Mingle } from './mingle.js';
+
 const root = document.querySelector('#app');
 const notice = document.querySelector('#notice');
 const symbols = {
+  mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/>',
   home: '<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',
   explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -27,6 +30,8 @@ let user;
 let communities = [];
 let activeRequest = 0;
 let noticeTimer;
+let mingle;
+const loader = '<div class="loading-state" role="status" aria-label="Loading Tidderly"><span class="spinner" aria-hidden="true"></span></div>';
 
 function feedback(message) {
   clearTimeout(noticeTimer);
@@ -51,7 +56,7 @@ async function api(path, options = {}) {
 }
 
 const navItems = [
-  ['home', 'home', 'Home'], ['communities', 'explore', 'Communities'], ['compose', 'plus', 'Create'], ['account', 'profile', 'Account']
+  ['home', 'home', 'Home'], ['communities', 'explore', 'Communities'], ['compose', 'plus', 'Create'], ['mingle', 'mic', 'Mingle'], ['account', 'profile', 'Account']
 ];
 function navigation(active) {
   return navItems.map(([route, symbol, label]) =>
@@ -110,12 +115,18 @@ const empty = (title, desc, label = '', href = '') =>
 function home(feed, page) {
   const suggestions = communities.filter(c => !c.joined);
   const following = feed === 'following';
+  const mingleCard = `<article class="card post home-mingle">
+    <span class="community-icon sky">${icon('mic', 19)}</span>
+    <div><h2><a href="#mingle">Mingle</a></h2><p class="post-body">Meet someone new through a random voice conversation.</p>
+      <a class="mingle-entry" href="#mingle">Start mingling ${icon('arrow', 15)}</a></div>
+  </article>`;
   return `<div class="home-layout"><section>
     <div class="hero"><h1>Find your people.</h1><p>Join the conversation.</p><a class="button primary" href="#communities">Explore communities ${icon('arrow', 16)}</a>
     <div class="hero-art" aria-hidden="true"><span>${icon('chat', 38)}</span><span>···</span></div></div>
     <div class="feed-bar"><div class="tabs"><a class="${following ? '' : 'selected'}" href="#home" ${following ? '' : 'aria-current="page"'}>For you</a><a class="${following ? 'selected' : ''}" href="#home/following" ${following ? 'aria-current="page"' : ''}>Following</a></div>
     <a class="button secondary small" href="#compose">${icon('plus', 17)} New post</a></div>
-    <div class="stack" id="post-list">${page.items.length ? page.items.map(post => postCard(post)).join('') : empty(
+    <div class="stack" id="post-list">${page.items.length ? postCard(page.items[0]) : ''}${mingleCard}
+    ${page.items.length ? page.items.slice(1).map(post => postCard(post)).join('') : empty(
       following ? 'Your following feed is quiet' : 'Start the conversation',
       following ? 'Posts from your communities will appear here.' : 'Join a community and share the first post.',
       'Explore communities', '#communities'
@@ -164,12 +175,24 @@ function thread(post, page) {
 
 async function render() {
   const sequence = ++activeRequest;
+  if (mingle) {
+    mingle.destroy();
+    mingle = null;
+  }
   const [page, id] = (location.hash.slice(1) || 'home').split('/');
   if (!user) {
     auth(page === 'signup');
     return;
   }
+  if (page === 'mingle') {
+    shell('', 'mingle');
+    mingle = new Mingle(root.querySelector('#main'), api);
+    return;
+  }
   const active = page === 'community' ? 'communities' : page === 'post' ? 'home' : page;
+  const waiting = setTimeout(() => {
+    if (sequence === activeRequest) shell(loader, active);
+  }, 180);
   try {
     const pageQueries = {
       home: async () => home(id, await api(id === 'following' ? '/posts?feed=following' : '/posts')),
@@ -195,6 +218,8 @@ async function render() {
     if (sequence !== activeRequest) return;
     if (error.status === 401) return signedOut();
     shell(empty('Could not load this page', escape(error.message), 'Back to feed', '#home'), active);
+  } finally {
+    clearTimeout(waiting);
   }
 }
 function signedOut() {
@@ -306,6 +331,8 @@ root.addEventListener('click', async event => {
     button.disabled = false;
   }
 });
+window.addEventListener('pagehide', () => mingle?.destroy());
+window.addEventListener('pageshow', event => { if (event.persisted) render(); });
 window.addEventListener('hashchange', async () => {
   window.scrollTo(0, 0);
   await render();
