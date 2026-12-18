@@ -1,3 +1,4 @@
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const micIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg>';
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const action = (label, name, style = 'secondary', attributes = '') =>
@@ -45,7 +46,7 @@ export class Mingle {
       idle: 'Ready to mingle?', starting: 'Starting Mingle…', waiting: 'Finding someone…',
       connecting: 'Connecting audio…', connected: 'Connected', ended: 'Conversation ended'
     }[this.phase];
-    const peer = this.match?.username;
+    const peer = this.match?.country ? [regionNames.of(this.match.country), this.match.gender].filter(Boolean).join(' · ') : '';
     const mic = active && !this.muted && this.phase === 'connected'
       ? 'On' : active && this.muted ? 'Muted' : 'Off';
     const canSafety = this.match && (active || this.phase === 'ended') && this.socket?.readyState === WebSocket.OPEN;
@@ -61,10 +62,10 @@ export class Mingle {
       connected: 'You’re in an audio-only conversation.',
       ended: this.endReason || 'Your microphone is off.'
     }[this.phase];
-    this.status.textContent = title + (peer && active ? ' with @' + peer : '');
+    this.status.textContent = title + (peer && active ? ' · ' + peer : '');
     this.content.innerHTML = `<section class="card box mingle-stage">
       <div class="mingle-title">${pending ? spinner : ''}<h2>${title}</h2></div>
-      ${peer && active ? `<p class="mingle-peer">@${escape(peer)}</p>` : ''}
+      ${peer && active ? `<p class="mingle-peer">${escape(peer)}</p>` : ''}
       <p class="muted mingle-copy">${escape(phaseCopy)}</p>
       <div class="mingle-mic">${micIcon}<span>Microphone <strong>${mic}</strong></span></div>
       ${this.problem ? `<p class="form-error" role="alert">${escape(this.problem)}</p>` : ''}
@@ -351,7 +352,7 @@ export class Mingle {
           <label>Reason<select name="reason" required><option value="">Choose a reason</option><option value="harassment">Harassment</option><option value="sexual-content">Sexual content</option><option value="threats">Threats</option><option value="spam">Spam</option><option value="other">Other</option></select></label>
           <label>Details (optional)<textarea name="details" maxlength="500" rows="3"></textarea></label>
           <p class="dialog-error form-error" role="alert"></p><div class="row">${action('Cancel', 'dialog-close')}<button class="button primary" type="submit">Submit report</button></div></form>`
-      : `<h2 id="mingle-dialog-title">Block @${escape(this.match.username)}?</h2>
+      : `<h2 id="mingle-dialog-title">Block this caller?</h2>
           <p class="muted">You won’t be matched again. Any active conversation will end.</p><p class="dialog-error form-error" role="alert"></p>
           <div class="row">${action('Cancel', 'dialog-close')}${action('Block caller', 'block-confirm', 'danger')}</div>`;
     this.dialog.showModal();

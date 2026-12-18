@@ -1,4 +1,5 @@
 import { Mingle } from './mingle.js';
+import { accountPage, avatar, profileCard, resizedAvatar } from './profile.js';
 
 const root = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -20,7 +21,7 @@ const symbols = {
 };
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[name]}</svg>`;
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const brand = '<a class="brand" href="#home"><span class="mark" aria-hidden="true">t.</span>Tidderly</a>';
+const brand = '<a class="brand" href="#home"><img class="mark" src="/tidderly-mark.png" width="36" height="36" alt="">Tidderly</a>';
 const communityIcon = c => {
   const tones = { lilac: 'layers', mint: 'mountain', peach: 'book', sky: 'grid' };
   const theme = Object.hasOwn(tones, c.theme) ? c.theme : 'sky';
@@ -28,6 +29,7 @@ const communityIcon = c => {
 };
 let user;
 let communities = [];
+let emailAvailable = false;
 let activeRequest = 0;
 let noticeTimer;
 let mingle;
@@ -69,7 +71,7 @@ function shell(content, active) {
     <div class="sidebar-section"><h2>Your communities</h2>${joined.length
       ? joined.map(c => `<a class="sidebar-community" href="#community/${escape(c.slug)}">${communityIcon(c)}${escape(c.name)}</a>`).join('')
       : '<a href="#communities">Find a community to join</a>'}</div></aside>
-    <header class="mobile-header">${brand}<a class="avatar" href="#account" aria-label="Account">${escape(user.username[0].toUpperCase())}</a></header>
+    <header class="mobile-header">${brand}<a class="account-avatar" href="#account" aria-label="Account">${avatar(user)}</a></header>
     <main id="main" class="main" tabindex="-1">${content}</main><nav class="bottom-nav" aria-label="Main navigation">${navigation(active)}</nav>`;
 }
 function auth(signup = false) {
@@ -77,8 +79,8 @@ function auth(signup = false) {
     <div class="auth-intro">${brand}<h1>Find your people.<br><span>Join the conversation.</span></h1><p>Explore your interests and get to know the people who share them.</p></div>
     <section class="card auth-card"><h2>${signup ? 'Create your account' : 'Welcome back'}</h2>
     <form data-form="${signup ? 'signup' : 'signin'}" class="form">
-    ${signup ? '<label>Username<input name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required></label>' : ''}
-    <label>Email<input type="email" name="email" autocomplete="${signup ? 'email' : 'username'}" maxlength="254" required></label>
+    <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="24" required></label>
+    ${signup ? '<label>Email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>' : ''}
     <label>Password<input type="password" name="password" autocomplete="${signup ? 'new-password' : 'current-password'}" maxlength="128" ${signup ? 'minlength="12" aria-describedby="password-hint"' : ''} required></label>
     ${signup ? '<p id="password-hint" class="muted">Use at least 12 characters.</p>' : ''}
     <p class="form-error" role="alert" hidden></p><button class="button primary" type="submit">${signup ? 'Create account' : 'Sign in'}</button>
@@ -92,7 +94,7 @@ function postCard(post, detail = false) {
   const id = escape(post.id);
   return `<article class="card post"><div class="post-meta">
     <a class="post-community" href="#community/${escape(post.community_slug)}">${communityIcon(post)}${escape(post.community_name)}</a>
-    <span>@${escape(post.author)} · ${formatDate(post.created_at)}</span></div>
+    <span><a class="author-link" href="#profile/${escape(post.author)}">@${escape(post.author)}</a> · ${formatDate(post.created_at)}</span></div>
     ${detail ? `<h1>${escape(post.title)}</h1>` : `<h2><a href="#post/${id}">${escape(post.title)}</a></h2>`}
     <p class="post-body">${escape(post.body)}</p><div class="post-actions">
     <button class="button pill" type="button" data-action="vote" data-id="${id}" aria-label="Upvote" aria-pressed="${Boolean(post.voted)}">${icon('up', 16)}<span>${post.votes}</span></button>
@@ -136,9 +138,23 @@ function home(feed, page) {
     </section></aside></div>`;
 }
 function directory() {
-  return `<header class="page-heading"><h1>Communities</h1><p>Find a place to talk about the things you love.</p></header>
+  return `<header class="page-heading"><h1>Communities</h1><p>Find a place to talk about the things you love.</p><div class="row"><a class="button secondary small" href="#suggestions">Community suggestions</a></div></header>
     <label class="search">${icon('search', 18)}<input id="search" type="search" aria-label="Search communities" placeholder="Search communities"></label>
     <div class="community-grid">${communities.map(communityCard).join('')}</div><p id="no-results" class="muted" hidden>No communities match your search.</p>`;
+}
+function suggestionPage(items) {
+  const form = `<form class="card box form" data-form="suggestion">
+    <h2>Suggest a community</h2><label>Name<input name="name" minlength="3" maxlength="45" required></label>
+    <label>What’s it about?<textarea name="description" rows="2" minlength="10" maxlength="260" required></textarea></label>
+    <p class="form-error" role="alert" hidden></p><div><button type="submit" class="button primary">Submit suggestion</button></div></form>`;
+  const cards = items.map(item => `<article class="card box suggestion-card">
+    <h2>${item.created ? `<a href="#community/${escape(item.slug)}">${escape(item.name)}</a>` : escape(item.name)}</h2>
+    <p>${escape(item.description)}</p><div class="row">
+      ${item.created ? '<span class="suggestion-status">Created</span>' : `<button class="button secondary small" type="button" data-action="suggestion-vote" data-id="${escape(item.slug)}" ${item.voted ? 'disabled' : ''}>${item.voted ? 'Upvoted' : 'Upvote'}</button>`}
+      <span class="muted">${item.votes} / 10 votes</span></div></article>`).join('');
+  return `<section class="narrow"><a class="back" href="#communities">${icon('back',17)} All communities</a>
+    <header class="page-heading"><h1>Community suggestions</h1><p>A suggestion becomes a community when 10 different people upvote it.</p></header>
+    ${form}<div class="stack suggestion-list">${cards || empty('No suggestions yet','Share the first idea.')}</div></section>`;
 }
 function communityPage(c, page) {
   return `<section class="narrow"><a class="back" href="#communities">${icon('back', 17)} All communities</a>
@@ -159,13 +175,15 @@ function compose(selected) {
       : empty('Join a community first', 'Choose where you want to post.', 'Explore communities', '#communities')}</section>`;
 }
 function replyCard(reply) {
-  return `<article class="reply"><div><b>@${escape(reply.author)}</b><span> · ${formatDate(reply.created_at)}</span></div><p>${escape(reply.body)}</p></article>`;
+  return `<article class="reply"><div><a class="author-link" href="#profile/${escape(reply.author)}">@${escape(reply.author)}</a><span> · ${formatDate(reply.created_at)}</span></div><p>${escape(reply.body)}</p></article>`;
 }
 function thread(post, page) {
   const joined = communities.some(c => c.slug === post.community_slug && c.joined);
   return `<section class="narrow"><a class="back" href="#community/${escape(post.community_slug)}">${icon('back', 17)} ${escape(post.community_name)}</a>
     ${postCard(post, true)}<section class="card box replies"><h2>Replies</h2>
-    ${joined ? `<form class="form reply-form" data-form="reply" data-id="${escape(post.id)}">
+    ${joined && !user.bio ? '<p class="muted"><a href="#account">Add a bio</a> to reply.</p>'
+      : joined && needsEmail() ? '<p class="muted"><a href="#account">Verify your email</a> to reply.</p>'
+      : joined ? `<form class="form reply-form" data-form="reply" data-id="${escape(post.id)}">
       <label>Write a reply<textarea name="body" rows="2" maxlength="1000" required></textarea></label>
       <p class="form-error" role="alert" hidden></p><button type="submit" class="button primary small">Send reply</button></form>`
       : `<p class="muted"><a href="#community/${escape(post.community_slug)}">Join this community</a> to reply.</p>`}
@@ -173,6 +191,7 @@ function thread(post, page) {
     ${more('replies-more', page.next, post.id)}</section></section>`;
 }
 
+const needsEmail = () => emailAvailable && user?.email_verification_required && !user.email_verified;
 async function render() {
   const sequence = ++activeRequest;
   if (mingle) {
@@ -180,16 +199,48 @@ async function render() {
     mingle = null;
   }
   const [page, id] = (location.hash.slice(1) || 'home').split('/');
+  if (page === 'verify') {
+    root.innerHTML = '<main class="startup">' + loader + '</main>';
+    try {
+      await api('/verify', { method: 'POST', body: { token: id } });
+      const session = await api('/session');
+      user = session.user;
+      emailAvailable = session.emailAvailable;
+      if (user) await loadCommunities();
+      location.replace(user ? '#account' : '#signin');
+      feedback('Email verified');
+    } catch (error) {
+      if (sequence === activeRequest) root.innerHTML = '<main class="startup"><h1>Email verification</h1><p role="alert">' + escape(error.message) + '</p><a href="#account">Back to Tidderly</a></main>';
+    }
+    return;
+  }
+  if (!user && page === 'profile') {
+    try {
+      const { profile } = await api('/profiles/' + encodeURIComponent(id));
+      if (sequence === activeRequest) root.innerHTML = `<main class="public-profile">${brand}${profileCard(profile, false)}</main>`;
+    } catch (error) {
+      if (sequence === activeRequest) root.innerHTML = '<main class="startup"><h1>Profile unavailable</h1><p>' + escape(error.message) + '</p><a href="#signin">Sign in</a></main>';
+    }
+    return;
+  }
   if (!user) {
     auth(page === 'signup');
     return;
   }
   if (page === 'mingle') {
+    if (!user.country || !user.gender || needsEmail()) {
+      shell(`<section class="narrow"><header class="page-heading"><h1>Mingle</h1><p>Meet someone new through a random voice conversation.</p></header>${empty(
+        needsEmail() ? 'Verify your email first' : 'Set up your Mingle details',
+        needsEmail() ? 'Open your account to request a verification link.' : 'Choose your country and gender. Only those details are shown to your match.',
+        'Go to your account', '#account/mingle'
+      )}</section>`, 'mingle');
+      return;
+    }
     shell('', 'mingle');
     mingle = new Mingle(root.querySelector('#main'), api);
     return;
   }
-  const active = page === 'community' ? 'communities' : page === 'post' ? 'home' : page;
+  const active = ['community','suggestions'].includes(page) ? 'communities' : page === 'post' ? 'home' : page === 'profile' ? 'account' : page;
   const waiting = setTimeout(() => {
     if (sequence === activeRequest) shell(loader, active);
   }, 180);
@@ -197,6 +248,11 @@ async function render() {
     const pageQueries = {
       home: async () => home(id, await api(id === 'following' ? '/posts?feed=following' : '/posts')),
       communities: directory,
+      suggestions: async () => suggestionPage((await api('/suggestions')).suggestions),
+      profile: async () => {
+        const { profile } = await api('/profiles/' + encodeURIComponent(id));
+        return profileCard(profile, user.username === profile.username);
+      },
       community: async () => {
         const [detail, results] = await Promise.all([api('/communities/' + encodeURIComponent(id)), api('/posts?community=' + encodeURIComponent(id))]);
         return communityPage(detail.community, results);
@@ -207,7 +263,7 @@ async function render() {
         const [detail, replies] = await Promise.all([api(endpoint), api(endpoint + '/replies')]);
         return thread(detail.post, replies);
       },
-      account: () => `<section class="narrow"><header class="page-heading"><h1>Account</h1></header><div class="card box"><h2>@${escape(user.username)}</h2><div class="row"><button class="button secondary" data-action="signout" type="button">Sign out</button></div></div></section>`
+      account: () => accountPage(user, emailAvailable, id)
     };
     const content = Object.hasOwn(pageQueries, page)
       ? await pageQueries[page]() : page === 'signin' || page === 'signup'
@@ -254,8 +310,28 @@ root.addEventListener('submit', async event => {
       case 'signin': {
         const result = await api('/' + form.dataset.form, { method: 'POST', body });
         user = result.user;
+        emailAvailable = result.emailAvailable;
+        if (form.dataset.form === 'signup' && emailAvailable) {
+          api('/verify/send', { method: 'POST' }).then(() => feedback('Check your email for a verification link'))
+            .catch(error => feedback(error.message));
+        }
         await loadCommunities();
         location.hash = 'home';
+        break;
+      }
+      case 'profile': {
+        const { photo, removePhoto, ...fields } = body;
+        const source = photo?.size ? await resizedAvatar(photo) : removePhoto ? '' : user.avatar;
+        const result = await api('/profile', { method: 'PUT', body: { ...fields, avatar: source || '' } });
+        user = result.user;
+        await render();
+        feedback('Profile saved');
+        break;
+      }
+      case 'suggestion': {
+        await api('/suggestions', { method: 'POST', body });
+        await render();
+        feedback('Community suggested');
         break;
       }
       case 'post': {
@@ -294,6 +370,18 @@ root.addEventListener('click', async event => {
     if (action === 'signout') {
       await api('/signout', { method: 'POST' });
       signedOut();
+    } else if (action === 'copy-profile') {
+      const url = new URL('#profile/' + encodeURIComponent(id), location.href);
+      await navigator.clipboard.writeText(url.href);
+      feedback('Profile link copied');
+    } else if (action === 'verify-email') {
+      await api('/verify/send', { method: 'POST' });
+      feedback('Verification link sent. Check your email.');
+    } else if (action === 'suggestion-vote') {
+      const result = await api('/suggestions/' + encodeURIComponent(id) + '/vote', { method: 'PUT' });
+      if (result.created) await loadCommunities();
+      await render();
+      feedback(result.created ? 'Community created' : 'Vote counted');
     } else if (action === 'membership') {
       const { joined } = await api('/communities/' + encodeURIComponent(id) + '/membership', { method: pressed ? 'DELETE' : 'PUT' });
       await loadCommunities();
@@ -339,7 +427,9 @@ window.addEventListener('hashchange', async () => {
   root.querySelector('#main')?.focus({ preventScroll: true });
 });
 try {
-  user = (await api('/session')).user;
+  const session = await api('/session');
+  user = session.user;
+  emailAvailable = session.emailAvailable;
   if (user) await loadCommunities();
   await render();
 } catch (error) {

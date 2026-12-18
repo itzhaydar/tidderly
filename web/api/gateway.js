@@ -6,7 +6,7 @@ export default async function gateway(request, response) {
 
   const incoming = new URL(request.url, 'http://vercel.internal');
   const route = request.query.route;
-  if (typeof route !== 'string' || !/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(route)) {
+  if (typeof route !== 'string' || !/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/.test(route)) {
     return response.status(404).json({ error: 'API route not found.' });
   }
   try {

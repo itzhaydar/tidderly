@@ -38,9 +38,14 @@ export class MingleRoom extends DurableObject {
   async fetch(request) {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
     const userId = request.headers.get('X-Mingle-User');
-    const username = request.headers.get('X-Mingle-Name');
-    if (!userId || !username) return new Response(null, { status: 401 });
+    const country = request.headers.get('X-Mingle-Country');
+    const gender = request.headers.get('X-Mingle-Gender');
+    if (!userId || !country || !gender) return new Response(null, { status: 401 });
     return this.run(() => {
+      for (const socket of this.ctx.getWebSockets()) {
+        const state = socket.deserializeAttachment();
+        if (state && !state.country) socket.close(1012, 'Mingle updated');
+      }
       const pair = new WebSocketPair();
       if (this.find(userId) || this.ctx.getWebSockets().length >= 400) {
         pair[1].accept();
@@ -48,7 +53,7 @@ export class MingleRoom extends DurableObject {
         pair[1].close(1008, 'Unavailable');
       } else {
         this.ctx.acceptWebSocket(pair[1], [userId]);
-        pair[1].serializeAttachment({ userId, username, status: 'idle', last: null, rate: { time: 0, count: 0 } });
+        pair[1].serializeAttachment({ userId, country, gender, status: 'idle', last: null, rate: { time: 0, count: 0 } });
         send(pair[1], { type: 'ready' });
       }
       return new Response(null, { status: 101, webSocket: pair[0] });
@@ -72,7 +77,7 @@ export class MingleRoom extends DurableObject {
     const blocked = new Set(results.map(row => row.user));
     const waiting = this.ctx.getWebSockets().filter(peer => peer !== socket && peer.readyState === WebSocket.OPEN)
       .map(peer => ({ peer, state: peer.deserializeAttachment() }))
-      .filter(other => other.state?.status === 'waiting' && !blocked.has(other.state.userId)
+      .filter(other => other.state?.status === 'waiting' && other.state.country && other.state.gender && !blocked.has(other.state.userId)
         && other.state.userId !== state.skipped && other.state.skipped !== state.userId)
       .sort((a, b) => a.state.queued - b.state.queued);
     if (!waiting.length || socket.readyState !== WebSocket.OPEN) return;
@@ -87,8 +92,8 @@ export class MingleRoom extends DurableObject {
     other.offerer = true;
     socket.serializeAttachment(state);
     peer.serializeAttachment(other);
-    send(socket, { type: 'matched', matchId, username: other.username, offerer: false });
-    send(peer, { type: 'matched', matchId, username: state.username, offerer: true });
+    send(socket, { type: 'matched', matchId, country: other.country, gender: other.gender, offerer: false });
+    send(peer, { type: 'matched', matchId, country: state.country, gender: state.gender, offerer: true });
   }
 
   end(socket, state, reason, notifySelf = true) {
