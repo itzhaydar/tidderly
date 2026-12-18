@@ -1,0 +1,320 @@
+const root = document.querySelector('#app');
+const notice = document.querySelector('#notice');
+const symbols = {
+  home: '<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',
+  explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  profile: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 5 0 0 1 14 0v2"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+  up: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  chat: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.3-3A7.5 7.5 0 1 1 20 11.5Z"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  mountain: '<path d="m2 19 7-11 4 6 3-4 6 9z"/><circle cx="17" cy="5" r="2"/>',
+  book: '<path d="M12 6v15M3 4h4a5 5 0 0 1 5 3 5 5 0 0 1 5-3h4v15h-4a5 5 0 0 0-5 2 5 5 0 0 0-5-2H3z"/>',
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>'
+};
+const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${symbols[name]}</svg>`;
+const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const brand = '<a class="brand" href="#home"><span class="mark" aria-hidden="true">t.</span>Tidderly</a>';
+const communityIcon = c => {
+  const tones = { lilac: 'layers', mint: 'mountain', peach: 'book', sky: 'grid' };
+  const theme = Object.hasOwn(tones, c.theme) ? c.theme : 'sky';
+  return `<span class="community-icon ${theme}">${icon(tones[theme], 19)}</span>`;
+};
+let user;
+let communities = [];
+let activeRequest = 0;
+let noticeTimer;
+
+function feedback(message) {
+  clearTimeout(noticeTimer);
+  notice.textContent = message;
+  notice.classList.add('visible');
+  noticeTimer = setTimeout(() => notice.classList.remove('visible'), 3700);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch('/api' + path, {
+    credentials: 'same-origin',
+    method: options.method || 'GET',
+    ...(options.body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options.body) })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || 'Could not reach Tidderly. Try again.');
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+const navItems = [
+  ['home', 'home', 'Home'], ['communities', 'explore', 'Communities'], ['compose', 'plus', 'Create'], ['account', 'profile', 'Account']
+];
+function navigation(active) {
+  return navItems.map(([route, symbol, label]) =>
+    `<a href="#${route}" class="nav-item ${route === active ? 'active' : ''}" ${route === active ? 'aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`
+  ).join('');
+}
+function shell(content, active) {
+  const joined = communities.filter(c => c.joined);
+  root.innerHTML = `<aside class="sidebar">${brand}<nav aria-label="Main navigation">${navigation(active)}</nav>
+    <div class="sidebar-section"><h2>Your communities</h2>${joined.length
+      ? joined.map(c => `<a class="sidebar-community" href="#community/${escape(c.slug)}">${communityIcon(c)}${escape(c.name)}</a>`).join('')
+      : '<a href="#communities">Find a community to join</a>'}</div></aside>
+    <header class="mobile-header">${brand}<a class="avatar" href="#account" aria-label="Account">${escape(user.username[0].toUpperCase())}</a></header>
+    <main id="main" class="main" tabindex="-1">${content}</main><nav class="bottom-nav" aria-label="Main navigation">${navigation(active)}</nav>`;
+}
+function auth(signup = false) {
+  root.innerHTML = `<main class="auth-layout">
+    <div class="auth-intro">${brand}<h1>Find your people.<br><span>Join the conversation.</span></h1><p>Explore your interests and get to know the people who share them.</p></div>
+    <section class="card auth-card"><h2>${signup ? 'Create your account' : 'Welcome back'}</h2>
+    <form data-form="${signup ? 'signup' : 'signin'}" class="form">
+    ${signup ? '<label>Username<input name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required></label>' : ''}
+    <label>Email<input type="email" name="email" autocomplete="${signup ? 'email' : 'username'}" maxlength="254" required></label>
+    <label>Password<input type="password" name="password" autocomplete="${signup ? 'new-password' : 'current-password'}" maxlength="128" ${signup ? 'minlength="12" aria-describedby="password-hint"' : ''} required></label>
+    ${signup ? '<p id="password-hint" class="muted">Use at least 12 characters.</p>' : ''}
+    <p class="form-error" role="alert" hidden></p><button class="button primary" type="submit">${signup ? 'Create account' : 'Sign in'}</button>
+    </form><p class="auth-switch">${signup ? 'Already have an account? <a href="#signin">Sign in</a>' : 'New to Tidderly? <a href="#signup">Create an account</a>'}</p></section>
+  </main>`;
+}
+function formatDate(epoch) {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(epoch * 1000);
+}
+function postCard(post, detail = false) {
+  const id = escape(post.id);
+  return `<article class="card post"><div class="post-meta">
+    <a class="post-community" href="#community/${escape(post.community_slug)}">${communityIcon(post)}${escape(post.community_name)}</a>
+    <span>@${escape(post.author)} · ${formatDate(post.created_at)}</span></div>
+    ${detail ? `<h1>${escape(post.title)}</h1>` : `<h2><a href="#post/${id}">${escape(post.title)}</a></h2>`}
+    <p class="post-body">${escape(post.body)}</p><div class="post-actions">
+    <button class="button pill" type="button" data-action="vote" data-id="${id}" aria-label="Upvote" aria-pressed="${Boolean(post.voted)}">${icon('up', 16)}<span>${post.votes}</span></button>
+    ${detail ? `<span class="button pill reply-label">${icon('chat', 16)} ${post.replies} ${post.replies === 1 ? 'reply' : 'replies'}</span>`
+      : `<a class="button pill reply-label" href="#post/${id}">${icon('chat', 16)} ${post.replies} ${post.replies === 1 ? 'reply' : 'replies'}</a>`}</div></article>`;
+}
+function joinButton(c) {
+  return `<button class="button secondary small" type="button" data-action="membership" data-id="${escape(c.slug)}" aria-pressed="${Boolean(c.joined)}"
+    aria-label="${c.joined ? 'Leave' : 'Join'} ${escape(c.name)}">${c.joined ? 'Joined' : 'Join'}</button>`;
+}
+function communityCard(c) {
+  return `<article class="card community-card" data-search="${escape((c.name + ' ' + c.description).toLowerCase())}">
+    <div class="community-top">${communityIcon(c)}<span>${c.members} ${c.members === 1 ? 'member' : 'members'}</span></div>
+    <h2><a href="#community/${escape(c.slug)}">${escape(c.name)}</a></h2><p>${escape(c.description)}</p>${joinButton(c)}</article>`;
+}
+const more = (kind, offset, context = '') => offset === null ? '' :
+  `<button class="button secondary load-more" type="button" data-action="${kind}" data-offset="${offset}" data-context="${escape(context)}">Load more</button>`;
+const empty = (title, desc, label = '', href = '') =>
+  `<div class="card empty"><h2>${title}</h2><p>${desc}</p>${label ? `<a class="button primary" href="${href}">${label}</a>` : ''}</div>`;
+function home(feed, page) {
+  const suggestions = communities.filter(c => !c.joined);
+  const following = feed === 'following';
+  return `<div class="home-layout"><section>
+    <div class="hero"><h1>Find your people.</h1><p>Join the conversation.</p><a class="button primary" href="#communities">Explore communities ${icon('arrow', 16)}</a>
+    <div class="hero-art" aria-hidden="true"><span>${icon('chat', 38)}</span><span>···</span></div></div>
+    <div class="feed-bar"><div class="tabs"><a class="${following ? '' : 'selected'}" href="#home" ${following ? '' : 'aria-current="page"'}>For you</a><a class="${following ? 'selected' : ''}" href="#home/following" ${following ? 'aria-current="page"' : ''}>Following</a></div>
+    <a class="button secondary small" href="#compose">${icon('plus', 17)} New post</a></div>
+    <div class="stack" id="post-list">${page.items.length ? page.items.map(post => postCard(post)).join('') : empty(
+      following ? 'Your following feed is quiet' : 'Start the conversation',
+      following ? 'Posts from your communities will appear here.' : 'Join a community and share the first post.',
+      'Explore communities', '#communities'
+    )}</div>${more('posts-more', page.next, following ? 'following' : '')}</section>
+    <aside class="rail"><section class="card suggestions"><div class="section-top"><h2>Find your people</h2><a href="#communities">Explore</a></div>
+      ${suggestions.length ? suggestions.map(c => `<div class="suggestion"><a href="#community/${escape(c.slug)}">${communityIcon(c)}<span>${escape(c.name)}</span></a>${joinButton(c)}</div>`).join('') : '<p class="muted">You’ve joined all available communities.</p>'}
+    </section></aside></div>`;
+}
+function directory() {
+  return `<header class="page-heading"><h1>Communities</h1><p>Find a place to talk about the things you love.</p></header>
+    <label class="search">${icon('search', 18)}<input id="search" type="search" aria-label="Search communities" placeholder="Search communities"></label>
+    <div class="community-grid">${communities.map(communityCard).join('')}</div><p id="no-results" class="muted" hidden>No communities match your search.</p>`;
+}
+function communityPage(c, page) {
+  return `<section class="narrow"><a class="back" href="#communities">${icon('back', 17)} All communities</a>
+    <header class="card page-heading community-heading">${communityIcon(c)}<h1>${escape(c.name)}</h1><p>${escape(c.description)}</p>
+    <div class="row">${joinButton(c)}${c.joined ? `<a class="button primary small" href="#compose/${escape(c.slug)}">Create post</a>` : ''}<span class="muted">${c.members} ${c.members === 1 ? 'member' : 'members'}</span></div></header>
+    <div class="stack" id="post-list">${page.items.length ? page.items.map(post => postCard(post)).join('') : empty('No posts yet', c.joined ? 'You can start the first discussion.' : 'Join this community to start a discussion.')}</div>
+    ${more('posts-more', page.next, 'community:' + c.slug)}</section>`;
+}
+function compose(selected) {
+  const joined = communities.filter(c => c.joined);
+  return `<section class="narrow"><header class="page-heading"><h1>Create a post</h1><p>Start a conversation in a community.</p></header>
+    ${joined.length ? `<form class="card form box" data-form="post">
+      <label>Community<select name="community">${joined.map(c => `<option value="${escape(c.slug)}" ${c.slug === selected ? 'selected' : ''}>${escape(c.name)}</option>`).join('')}</select></label>
+      <label>Title<input name="title" maxlength="120" required></label>
+      <label>Post<textarea name="body" rows="6" maxlength="3000" required></textarea></label>
+      <p class="form-error" role="alert" hidden></p><div class="row"><a class="button secondary" href="${selected && joined.some(c => c.slug === selected) ? '#community/' + escape(selected) : '#home'}">Cancel</a>
+      <button class="button primary" type="submit">Publish post</button></div></form>`
+      : empty('Join a community first', 'Choose where you want to post.', 'Explore communities', '#communities')}</section>`;
+}
+function replyCard(reply) {
+  return `<article class="reply"><div><b>@${escape(reply.author)}</b><span> · ${formatDate(reply.created_at)}</span></div><p>${escape(reply.body)}</p></article>`;
+}
+function thread(post, page) {
+  const joined = communities.some(c => c.slug === post.community_slug && c.joined);
+  return `<section class="narrow"><a class="back" href="#community/${escape(post.community_slug)}">${icon('back', 17)} ${escape(post.community_name)}</a>
+    ${postCard(post, true)}<section class="card box replies"><h2>Replies</h2>
+    ${joined ? `<form class="form reply-form" data-form="reply" data-id="${escape(post.id)}">
+      <label>Write a reply<textarea name="body" rows="2" maxlength="1000" required></textarea></label>
+      <p class="form-error" role="alert" hidden></p><button type="submit" class="button primary small">Send reply</button></form>`
+      : `<p class="muted"><a href="#community/${escape(post.community_slug)}">Join this community</a> to reply.</p>`}
+    <div id="reply-list">${page.items.length ? page.items.map(replyCard).join('') : '<p class="muted no-reply">No replies yet.</p>'}</div>
+    ${more('replies-more', page.next, post.id)}</section></section>`;
+}
+
+async function render() {
+  const sequence = ++activeRequest;
+  const [page, id] = (location.hash.slice(1) || 'home').split('/');
+  if (!user) {
+    auth(page === 'signup');
+    return;
+  }
+  const active = page === 'community' ? 'communities' : page === 'post' ? 'home' : page;
+  try {
+    const pageQueries = {
+      home: async () => home(id, await api(id === 'following' ? '/posts?feed=following' : '/posts')),
+      communities: directory,
+      community: async () => {
+        const [detail, results] = await Promise.all([api('/communities/' + encodeURIComponent(id)), api('/posts?community=' + encodeURIComponent(id))]);
+        return communityPage(detail.community, results);
+      },
+      compose: () => compose(id),
+      post: async () => {
+        const endpoint = '/posts/' + encodeURIComponent(id);
+        const [detail, replies] = await Promise.all([api(endpoint), api(endpoint + '/replies')]);
+        return thread(detail.post, replies);
+      },
+      account: () => `<section class="narrow"><header class="page-heading"><h1>Account</h1></header><div class="card box"><h2>@${escape(user.username)}</h2><div class="row"><button class="button secondary" data-action="signout" type="button">Sign out</button></div></div></section>`
+    };
+    const content = Object.hasOwn(pageQueries, page)
+      ? await pageQueries[page]() : page === 'signin' || page === 'signup'
+        ? await pageQueries.home() : empty('Page not found', 'Go back to your feed.', 'Home', '#home');
+    if (sequence !== activeRequest) return;
+    shell(content, active);
+  } catch (error) {
+    if (sequence !== activeRequest) return;
+    if (error.status === 401) return signedOut();
+    shell(empty('Could not load this page', escape(error.message), 'Back to feed', '#home'), active);
+  }
+}
+function signedOut() {
+  user = null;
+  communities = [];
+  if (location.hash === '#signin') render();
+  else location.hash = 'signin';
+}
+async function loadCommunities() {
+  communities = (await api('/communities')).communities;
+}
+root.addEventListener('input', event => {
+  if (event.target.id !== 'search') return;
+  const query = event.target.value.trim().toLowerCase();
+  const cards = [...root.querySelectorAll('[data-search]')];
+  for (const card of cards) card.hidden = !card.dataset.search.includes(query);
+  root.querySelector('#no-results').hidden = cards.some(card => !card.hidden);
+});
+root.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.dataset.form) return;
+  event.preventDefault();
+  const submit = form.querySelector('button[type=submit]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const errorBox = form.querySelector('.form-error');
+  errorBox.hidden = true;
+  const body = Object.fromEntries(new FormData(form));
+  try {
+    switch (form.dataset.form) {
+      case 'signup':
+      case 'signin': {
+        const result = await api('/' + form.dataset.form, { method: 'POST', body });
+        user = result.user;
+        await loadCommunities();
+        location.hash = 'home';
+        break;
+      }
+      case 'post': {
+        const { id } = await api('/posts', { method: 'POST', body });
+        location.hash = 'post/' + id;
+        break;
+      }
+      case 'reply': {
+        const { reply } = await api('/posts/' + encodeURIComponent(form.dataset.id) + '/replies', { method: 'POST', body });
+        if (!form.isConnected) break;
+        form.reset();
+        root.querySelector('.no-reply')?.remove();
+        const list = root.querySelector('#reply-list');
+        if (!root.querySelector('[data-action="replies-more"]')) list.insertAdjacentHTML('beforeend', replyCard(reply));
+        const label = root.querySelector('.reply-label');
+        const count = Number.parseInt(label.textContent.trim(), 10) + 1;
+        label.innerHTML = `${icon('chat', 16)} ${count} ${count === 1 ? 'reply' : 'replies'}`;
+        feedback('Reply posted');
+        break;
+      }
+    }
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+});
+root.addEventListener('click', async event => {
+  const button = event.target.closest('[data-action]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  const { action, id, offset, context } = button.dataset;
+  const pressed = button.getAttribute('aria-pressed') === 'true';
+  try {
+    if (action === 'signout') {
+      await api('/signout', { method: 'POST' });
+      signedOut();
+    } else if (action === 'membership') {
+      const { joined } = await api('/communities/' + encodeURIComponent(id) + '/membership', { method: pressed ? 'DELETE' : 'PUT' });
+      await loadCommunities();
+      const query = root.querySelector('#search')?.value;
+      await render();
+      if (query && root.querySelector('#search')) {
+        root.querySelector('#search').value = query;
+        root.querySelector('#search').dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      feedback(joined ? 'Community joined' : 'Community left');
+    } else if (action === 'vote') {
+      const { voted } = await api('/posts/' + encodeURIComponent(id) + '/vote', { method: pressed ? 'DELETE' : 'PUT' });
+      const result = await api('/posts/' + encodeURIComponent(id));
+      if (button.isConnected) {
+        button.setAttribute('aria-pressed', String(voted));
+        button.querySelector('span').textContent = result.post.votes;
+      }
+    } else {
+      const params = new URLSearchParams({ offset });
+      if (context === 'following') params.set('feed', 'following');
+      if (context.startsWith('community:')) params.set('community', context.slice(10));
+      const isReplies = action === 'replies-more';
+      const endpoint = isReplies ? '/posts/' + encodeURIComponent(context) + '/replies' : '/posts';
+      const result = await api(endpoint + '?' + params);
+      if (!button.isConnected) return;
+      const list = root.querySelector(isReplies ? '#reply-list' : '#post-list');
+      list.insertAdjacentHTML('beforeend', result.items.map(item => isReplies ? replyCard(item) : postCard(item)).join(''));
+      if (result.next === null) button.remove();
+      else button.dataset.offset = result.next;
+    }
+  } catch (error) {
+    if (error.status === 401) signedOut();
+    else feedback(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+window.addEventListener('hashchange', async () => {
+  window.scrollTo(0, 0);
+  await render();
+  root.querySelector('#main')?.focus({ preventScroll: true });
+});
+try {
+  user = (await api('/session')).user;
+  if (user) await loadCommunities();
+  await render();
+} catch (error) {
+  root.innerHTML = '<main class="startup"><h1>Tidderly</h1><p role="alert">' + escape(error.message) + '</p><a href="">Try again</a></main>';
+}
