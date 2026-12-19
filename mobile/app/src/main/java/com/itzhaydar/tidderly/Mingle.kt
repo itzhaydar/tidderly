@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -127,7 +128,8 @@ internal class Mingle(
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        Log.w("MingleRtc", "Could not negotiate audio (${error.javaClass.simpleName})")
                         fail("Could not connect the audio. Try again.")
                     }
                 }
@@ -194,6 +196,7 @@ internal class Mingle(
         peer = created
         val audio = rtc.createAudioSource(MediaConstraints()).also { source = it }
         val localTrack = rtc.createAudioTrack("tidderly-audio", audio).also { track = it }
+        localTrack.setEnabled(false)
         checkNotNull(created.addTrack(localTrack, listOf("mingle")))
         if (offerer) {
             val offer = awaitSdp { created.createOffer(it, MediaConstraints()) }
@@ -255,10 +258,12 @@ internal class Mingle(
                 when (state) {
                     PeerConnection.PeerConnectionState.CONNECTED -> {
                         timeout?.cancel()
+                        track?.setEnabled(!ui.muted)
                         ui = ui.copy(phase = CallPhase.CONNECTED, status = "")
                     }
                     PeerConnection.PeerConnectionState.FAILED -> fail("The audio connection was lost.")
                     PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                        track?.setEnabled(false)
                         ui = ui.copy(phase = CallPhase.CONNECTING)
                         limit(CallPhase.CONNECTING, 12_000, "The audio connection was lost.")
                     }

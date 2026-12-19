@@ -71,7 +71,10 @@ internal fun MingleScreen(model: TidderlyModel, user: JSONObject, edit: () -> Un
             mingle.start()
         } else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
-    Heading("Mingle", "Meet someone new through a random voice conversation.")
+    val connecting = ui.phase == CallPhase.CONNECTING
+    val waiting = ui.phase == CallPhase.STARTING || ui.phase == CallPhase.WAITING
+    val active = connecting || ui.phase == CallPhase.CONNECTED
+    Heading("Mingle", if (active) "" else "Meet someone new through a random voice conversation.")
     if (user.optString("country").isBlank() || user.optString("gender").isBlank()) {
         Panel {
             Text("Set up your Mingle details", fontWeight = FontWeight.Bold)
@@ -80,15 +83,12 @@ internal fun MingleScreen(model: TidderlyModel, user: JSONObject, edit: () -> Un
         }
         return
     }
-    val connecting = ui.phase == CallPhase.CONNECTING
-    val waiting = ui.phase == CallPhase.STARTING || ui.phase == CallPhase.WAITING
-    val active = connecting || ui.phase == CallPhase.CONNECTED
     val match = ui.match
     Panel {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (match != null && (active || ui.phase == CallPhase.ENDED)) {
-                Avatar(gender = match.gender, size = 108.dp)
+                Avatar(gender = match.gender, size = 80.dp)
                 Text(countryName(match.country), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(match.gender, color = Muted)
             } else {
@@ -116,14 +116,14 @@ internal fun MingleScreen(model: TidderlyModel, user: JSONObject, edit: () -> Un
                 waiting -> OutlinedButton(mingle::reset) { Text("Cancel") }
                 active -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(mingle::toggleMute, enabled = !connecting) { Text(if (ui.muted) "Unmute" else "Mute") }
-                        OutlinedButton(mingle::toggleSpeaker, enabled = !connecting) { Text(if (ui.speaker) "Speaker on" else "Speaker") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(mingle::skip, enabled = !ui.safetyPending) { Text("Skip") }
                         Button(mingle::disconnect, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                             Text("Disconnect")
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(mingle::toggleMute, enabled = !connecting) { Text(if (ui.muted) "Unmute" else "Mute") }
+                        OutlinedButton(mingle::toggleSpeaker, enabled = !connecting) { Text(if (ui.speaker) "Speaker on" else "Speaker") }
                     }
                 }
                 else -> Button(::start, Modifier.fillMaxWidth(), enabled = !ui.safetyPending) { Text("Start mingling") }
