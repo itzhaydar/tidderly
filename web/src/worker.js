@@ -137,13 +137,15 @@ async function authenticate(request, db, signup) {
   const oldToken = sessionToken(request);
   const oldHash = oldToken ? await digest(oldToken) : '';
   let id;
+  let verifiedHash;
   const writes = [];
   if (signup) {
     id = crypto.randomUUID();
     const salt = random(16);
+    verifiedHash = await passwordHash(password, salt);
     writes.push(db.prepare(
       'INSERT INTO users (id, email, username, salt, password_hash) VALUES (?, ?, ?, ?, ?)'
-    ).bind(id, email, username, salt, await passwordHash(password, salt)));
+    ).bind(id, email, username, salt, verifiedHash));
   } else {
     const record = await db.prepare('SELECT id, salt, password_hash FROM users WHERE ' + (legacy ? 'email' : 'username') + ' = ?')
       .bind(legacy ? email : username).first();
@@ -152,15 +154,18 @@ async function authenticate(request, db, signup) {
     if (!record) throw new ApiError(401, 'Username does not exist.');
     if (!legacy && !equalHash(calculated, record.password_hash)) throw new ApiError(401, 'Incorrect password.');
     id = record.id;
+    verifiedHash = record.password_hash;
   }
   writes.push(
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(timestamp),
     db.prepare('DELETE FROM auth_limits WHERE expires_at <= ?').bind(timestamp),
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(oldHash),
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').bind(tokenHash, id, timestamp + sessionLifetime)
+    db.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at)
+      SELECT ?, id, ? FROM users WHERE id = ? AND password_hash = ?`).bind(tokenHash, timestamp + sessionLifetime, id, verifiedHash)
   );
   try {
-    await db.batch(writes);
+    const result = await db.batch(writes);
+    if (!result.at(-1).meta.changes) throw new ApiError(401, 'Your password changed. Sign in again.');
   } catch (error) {
     if (signup && String(error).includes('UNIQUE constraint failed: users.email')) throw new ApiError(409, 'Email already in use.');
     if (signup && String(error).includes('UNIQUE constraint failed: users.username')) throw new ApiError(409, 'Username taken.');

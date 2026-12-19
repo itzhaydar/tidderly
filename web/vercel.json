@@ -4,9 +4,11 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/.well-known/assetlinks.json", "destination": "/android-assetlinks.json" },
     { "source": "/api/:route((?!gateway$).*)", "destination": "/api/gateway?route=:route" }
   ],
   "headers": [
+    { "source": "/.well-known/assetlinks.json", "headers": [{ "key": "Content-Type", "value": "application/json" }] },
     {
       "source": "/(.*)",
       "headers": [
