@@ -10,6 +10,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -113,23 +125,51 @@ internal fun Picker(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ProfileScreen(model: TidderlyModel, username: String, revision: Int) {
+internal fun ProfileScreen(model: TidderlyModel, username: String, revision: Int, go: (String) -> Unit) {
     val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
     Load(model, username, revision, request = { model.api.request("profiles/$username") }) { result ->
         val profile = result.getJSONObject("profile")
-        Panel {
-            Avatar(profile.optString("avatar"), variant = profile.optString("defaultAvatar"), size = 82.dp)
-            Heading("@$username")
-            if (profile.optString("bio").isNotBlank()) Text(profile.getString("bio"))
-            val website = profile.optString("website")
-            if (website.isNotBlank()) TextButton({
-                val uri = Uri.parse(website)
-                if (uri.scheme == "https" || uri.scheme == "http") {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        Panel(padding = 0.dp) {
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(96.dp)
+                    .background(Brush.horizontalGradient(listOf(Forest, Color(0xFF2B6248))))) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(end = 14.dp)
+                        .offset(y = (-17).dp).size(66.dp).background(Lime, CircleShape))
                 }
-            }) { Text(website) }
-            OutlinedButton({ shareProfile(context, username) }) { Text("Share profile") }
+                Box(Modifier.padding(start = 14.dp, top = 64.dp)
+                    .background(Color.White, CircleShape).padding(2.dp)) {
+                    Avatar(profile.optString("avatar"), variant = profile.optString("defaultAvatar"), size = 62.dp)
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Heading("@$username")
+                if (profile.optString("bio").isNotBlank()) Text(profile.getString("bio"), color = Muted)
+                val website = profile.optString("website")
+                if (website.isNotBlank()) LinkText(website, {
+                    val uri = Uri.parse(website)
+                    if (uri.scheme == "https" || uri.scheme == "http") {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    }
+                })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("Tidderly profile", profileUrl(username))))
+                            copied = true
+                        }
+                    }, shape = RoundedCornerShape(9.dp)) { Text(if (copied) "Profile link copied" else "Copy profile link") }
+                    if (model.user?.optString("username") == username) {
+                        Button({ go("account") }, shape = RoundedCornerShape(9.dp)) { Text("Edit profile") }
+                    }
+                }
+                LinkText("Share profile", { shareProfile(context, username) })
+            }
         }
     }
 }
@@ -149,27 +189,35 @@ internal fun AccountScreen(model: TidderlyModel, user: JSONObject, go: (String) 
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected ->
         if (selected != null) action.run { avatar = loadPhoto(context, selected) }
     }
-    Heading("Account")
+    Heading("Edit profile", "Choose what you share with the Tidderly community.")
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Avatar(avatar, gender)
-            Text("@$name", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Column {
+                Text("@$name", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                LinkText("View public profile", { go("profile/$name") })
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton({ go("profile/$name") }) { Text("Public profile") }
-            TextButton({ shareProfile(context, name) }) { Text("Share") }
-        }
+        Text("Profile photo", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton({
                 photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, enabled = !action.busy) { Text("Change photo") }
             if (avatar.isNotEmpty()) TextButton({ avatar = "" }) { Text("Remove photo") }
         }
-        Input("Bio", bio, { bio = it }, 280, multiline = true)
-        Input("Website", website, { website = it }, 250, type = KeyboardType.Uri)
-        Picker("Choose country", countryChoices, country, { country = it }, search = true)
-        Picker("Choose gender", genderChoices, gender, { gender = it })
-        Text("Mingle callers see only your country and gender.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Input("Bio", bio, { bio = it }, 280, multiline = true, placeholder = "Tell people a little about yourself.")
+        Input("Website", website, { website = it }, 250, type = KeyboardType.Uri, placeholder = "example.com")
+        Column(
+            Modifier.fillMaxWidth().background(PageColor, RoundedCornerShape(10.dp)).padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text("Mingle details", style = MaterialTheme.typography.titleMedium)
+            Text("Mingle shows your country and gender to your match.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text("Country", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Picker("Choose country", countryChoices, country, { country = it }, search = true)
+            Text("Gender", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Picker("Choose gender", genderChoices, gender, { gender = it })
+        }
         Failure(action.error)
         if (notice.isNotEmpty()) Text(notice, color = Green)
         Button({
@@ -258,10 +306,12 @@ private fun AccountSecurity(model: TidderlyModel, name: String, deleting: Boolea
     )
 }
 
+private fun profileUrl(name: String) = "https://tidderly-web.vercel.app/#profile/$name"
+
 private fun shareProfile(context: Context, name: String) {
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "https://tidderly-web.vercel.app/#profile/$name")
+        putExtra(Intent.EXTRA_TEXT, profileUrl(name))
     }, "Share profile"))
 }
 

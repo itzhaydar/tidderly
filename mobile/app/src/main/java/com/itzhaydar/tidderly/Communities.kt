@@ -1,6 +1,19 @@
 package com.itzhaydar.tidderly
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +25,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -39,33 +51,68 @@ import java.time.format.DateTimeFormatter
 internal fun JSONObject.flag(name: String) = optBoolean(name) || optInt(name) != 0
 
 @Composable
-internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
+internal fun Panel(
+    padding: Dp = 13.dp,
+    accent: Color? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(), shape = CardShape,
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, Edge),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Box {
+            if (accent != null) {
+                Box(Modifier.matchParentSize()) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(padding),
+                verticalArrangement = Arrangement.spacedBy(7.dp), content = content)
+        }
     }
 }
 
 @Composable
 internal fun Feed(model: TidderlyModel, revision: Int, go: (String) -> Unit, reload: () -> Unit) {
     var following by rememberSaveable { mutableStateOf(false) }
-    Heading("Home", "See what your communities are talking about.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!following, { following = false }, { Text("For you") })
-        FilterChip(following, { following = true }, { Text("Following") })
+    WelcomeHero { go("communities") }
+    Row(
+        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FeedTab("For you", !following) { following = false }
+            FeedTab("Following", following) { following = true }
+        }
+        OutlinedButton({ go("create") }, shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, Edge),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+            LineIcon(Symbol.Plus, LinkGreen, 16.dp)
+            Text("New post", Modifier.padding(start = 5.dp), fontWeight = FontWeight.Bold)
+        }
     }
     val query = if (following) mapOf("feed" to "following") else emptyMap()
-    Paged(model, "posts", query, revision, "No posts yet.") { post ->
-        PostCard(model, post, go, reload)
+    Paged(model, "posts", query, revision,
+        if (following) "Your following feed is quiet" else "Start the conversation",
+        afterFirst = { MingleEntry { go("mingle") } }) { post -> PostCard(model, post, go, reload) }
+}
+
+@Composable
+private fun FeedTab(label: String, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(9.dp)
+    Box(Modifier.clip(shape).background(if (active) Tint else Color.Transparent)
+        .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
+        .heightIn(min = 40.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = if (active) LinkGreen else Muted, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun Paged(
     model: TidderlyModel, path: String, query: Map<String, String>, revision: Int, empty: String,
+    afterFirst: (@Composable () -> Unit)? = null,
     item: @Composable (JSONObject) -> Unit,
 ) {
     var items by remember(path, query) { mutableStateOf<List<JSONObject>?>(null) }
@@ -91,8 +138,14 @@ private fun Paged(
         androidx.compose.material3.CircularProgressIndicator()
     }
     if (loaded != null) {
-        if (loaded.isEmpty()) Text(empty, color = Muted)
-        loaded.forEach { value -> androidx.compose.runtime.key(value.optString("id")) { item(value) } }
+        if (loaded.isEmpty()) {
+            afterFirst?.invoke()
+            Panel { Text(empty, color = Muted, fontWeight = FontWeight.SemiBold) }
+        }
+        loaded.forEachIndexed { index, value ->
+            androidx.compose.runtime.key(value.optString("id")) { item(value) }
+            if (index == 0) afterFirst?.invoke()
+        }
         val offset = next
         if (offset != null) {
             OutlinedButton({
@@ -108,33 +161,45 @@ private fun Paged(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PostCard(model: TidderlyModel, post: JSONObject, go: (String) -> Unit, reload: () -> Unit, full: Boolean = false) {
     val id = post.getString("id")
     val author = post.getString("author")
     val action = rememberAction(model)
+    val voted = post.flag("voted")
+    val replies = post.optInt("replies")
     Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ go("community/" + post.getString("community_slug")) }) { Text(post.getString("community_name")) }
-            Text(time(post.optLong("created_at")), style = MaterialTheme.typography.labelMedium, color = Muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(5.dp)).clickable { go("community/" + post.getString("community_slug")) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CommunityMark(post.optString("theme"))
+                Text(post.getString("community_name"), color = LinkGreen, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                LinkText("@$author", { go("profile/$author") })
+                Text("· " + time(post.optLong("created_at")), color = Muted, style = MaterialTheme.typography.labelLarge)
+            }
         }
-        Column(
-            if (full) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clickable { go("post/$id") },
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(post.getString("title"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            Text(post.getString("body"), maxLines = if (full) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
-        }
-        TextButton({ go("profile/$author") }) { Text("@$author") }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            val voted = post.flag("voted")
-            FilterChip(voted, {
+        Text(
+            post.getString("title"),
+            if (full) Modifier else Modifier.fillMaxWidth().clickable { go("post/$id") },
+            style = if (full) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+        )
+        Text(post.getString("body"), color = Muted, maxLines = if (full) Int.MAX_VALUE else 4,
+            overflow = TextOverflow.Ellipsis)
+        FlowRow(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill(post.optInt("votes").toString(), Symbol.Up, {
                 action.run {
                     model.api.request("posts/$id/vote", if (voted) "DELETE" else "PUT")
                     reload()
                 }
-            }, { Text("↑ ${post.optInt("votes")}") }, enabled = !action.busy)
-            TextButton({ go("post/$id") }, enabled = !full) { Text("${post.optInt("replies")} replies") }
+            }, selected = voted, enabled = !action.busy)
+            Pill("$replies " + if (replies == 1) "reply" else "replies", Symbol.Chat,
+                if (full) null else { { go("post/$id") } })
         }
         Failure(action.error)
     }
@@ -143,9 +208,9 @@ private fun PostCard(model: TidderlyModel, post: JSONObject, go: (String) -> Uni
 @Composable
 internal fun Communities(model: TidderlyModel, revision: Int, go: (String) -> Unit, reload: () -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
-    Heading("Communities", "Find a space for what you care about.")
-    Input("Search communities", search, { search = it }, max = 80)
+    Heading("Communities", "Find a place to talk about the things you love.")
     OutlinedButton({ go("suggestions") }) { Text("Community suggestions") }
+    Input("Search communities", search, { search = it }, max = 80, placeholder = "Search communities", leadingIcon = { LineIcon(Symbol.Search, Muted, 18.dp) })
     Load(model, revision, request = { model.api.request("communities") }) { result ->
         val communities = result.optJSONArray("communities").objects().filter {
             it.optString("name").contains(search.trim(), true) || it.optString("description").contains(search.trim(), true)
@@ -158,24 +223,31 @@ internal fun Communities(model: TidderlyModel, revision: Int, go: (String) -> Un
 }
 
 @Composable
-private fun CommunityCard(model: TidderlyModel, community: JSONObject, go: (String) -> Unit, reload: () -> Unit) {
+private fun CommunityCard(model: TidderlyModel, community: JSONObject, go: (String) -> Unit, reload: () -> Unit, detail: Boolean = false) {
     val slug = community.optString("slug")
     val joined = community.flag("joined")
     val action = rememberAction(model)
+    val members = community.optInt("members")
+    val count = "$members " + if (members == 1) "member" else "members"
     Panel {
-        Text(
-            community.getString("name"), Modifier.clickable { go("community/$slug") },
-            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            CommunityMark(community.optString("theme"), 35.dp)
+            if (!detail) Text(count, color = Muted, style = MaterialTheme.typography.labelMedium)
+        }
+        Text(community.getString("name"), if (detail) Modifier else Modifier.clickable { go("community/$slug") },
+            style = if (detail) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
         Text(community.optString("description"), color = Muted)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({
                 action.run {
                     model.api.request("communities/$slug/membership", if (joined) "DELETE" else "PUT")
                     reload()
                 }
-            }, enabled = !action.busy) { Text(if (joined) "Leave" else "Join") }
-            Text("${community.optInt("members")} members", color = Muted, style = MaterialTheme.typography.labelMedium)
+            }, Modifier.semantics { contentDescription = (if (joined) "Leave " else "Join ") + community.optString("name") },
+                enabled = !action.busy, shape = RoundedCornerShape(9.dp)) { Text(if (joined) "Joined" else "Join") }
+            if (detail && joined) Button({ go("create/$slug") }, shape = RoundedCornerShape(9.dp)) { Text("Create post") }
+            if (detail) Text(count, color = Muted, style = MaterialTheme.typography.labelMedium)
         }
         Failure(action.error)
     }
@@ -183,10 +255,10 @@ private fun CommunityCard(model: TidderlyModel, community: JSONObject, go: (Stri
 
 @Composable
 internal fun CommunityPage(model: TidderlyModel, slug: String, revision: Int, go: (String) -> Unit, reload: () -> Unit) {
+    LinkText("← All communities", { go("communities") })
     Load(model, slug, revision, request = { model.api.request("communities/$slug") }) { result ->
         val community = result.getJSONObject("community")
-        CommunityCard(model, community, go, reload)
-        if (community.flag("joined")) Button({ go("create/$slug") }) { Text("Write a post") }
+        CommunityCard(model, community, go, reload, detail = true)
         Paged(model, "posts", mapOf("community" to slug), revision, "No posts in this community yet.") {
             PostCard(model, it, go, reload)
         }
@@ -198,11 +270,12 @@ internal fun Suggestions(model: TidderlyModel, revision: Int, go: (String) -> Un
     val action = rememberAction(model)
     var name by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
-    Heading("Community suggestions", "A suggestion becomes a community when it reaches 10 upvotes.")
+    LinkText("← All communities", { go("communities") })
+    Heading("Community suggestions", "A suggestion becomes a community when 10 different people upvote it.")
     Panel {
         Text("Suggest a community", fontWeight = FontWeight.Bold)
         Input("Name", name, { name = it }, 45)
-        Input("Description", description, { description = it }, 260, multiline = true)
+        Input("What’s it about?", description, { description = it }, 260, multiline = true)
         Button({
             action.run {
                 model.api.request("suggestions", "POST", json("name" to name, "description" to description))
@@ -243,7 +316,7 @@ internal fun Suggestions(model: TidderlyModel, revision: Int, go: (String) -> Un
 
 @Composable
 internal fun CreatePost(model: TidderlyModel, initial: String, go: (String) -> Unit, reload: () -> Unit) {
-    Heading("Create a post")
+    Heading("Create a post", "Start a conversation in a community.")
     var community by rememberSaveable { mutableStateOf(initial) }
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
@@ -256,18 +329,20 @@ internal fun CreatePost(model: TidderlyModel, initial: String, go: (String) -> U
         } else {
             val choices = joined.map { it.getString("slug") to it.getString("name") }
             Panel {
-                Picker("Community", choices, community, { community = it })
+                val selected = community.takeIf { selected -> choices.any { it.first == selected } }
+                    ?: choices.first().first
+                Picker("Community", choices, selected, { community = it })
                 Input("Title", title, { title = it }, 120)
                 Input("Post", body, { body = it }, 3000, multiline = true)
                 Button({
                     action.run {
-                        val posted = model.api.request("posts", "POST", json("community" to community, "title" to title, "body" to body))
+                        val posted = model.api.request("posts", "POST", json("community" to selected, "title" to title, "body" to body))
                         title = ""
                         body = ""
                         reload()
                         go("post/" + posted.getString("id"))
                     }
-                }, enabled = !action.busy && choices.any { it.first == community } && title.isNotBlank() && body.isNotBlank()) { Text("Publish post") }
+                }, enabled = !action.busy && title.isNotBlank() && body.isNotBlank()) { Text("Publish post") }
                 Failure(action.error)
             }
         }
@@ -286,27 +361,33 @@ internal fun PostPage(model: TidderlyModel, id: String, revision: Int, go: (Stri
         if (post.optString("author") == user.optString("username")) {
             TextButton({ editor = ContentEditor("posts/$id", post.getString("title"), post.getString("body")) }) { Text("Edit or delete post") }
         }
-        Heading("Replies")
-        if (user.optString("bio").isBlank()) {
-            Text("Add a bio to your profile before replying.", color = Muted)
-            TextButton({ go("account") }) { Text("Edit profile") }
-        } else {
-            Input("Write a reply", reply, { reply = it }, 1000, multiline = true)
-            Button({
-                action.run {
-                    model.api.request("posts/$id/replies", "POST", json("body" to reply))
-                    reply = ""
-                    reload()
+        Panel {
+            Text("Replies", style = MaterialTheme.typography.titleLarge)
+            when {
+                user.optString("bio").isBlank() -> {
+                    Text("Add a bio to your profile before replying.", color = Muted)
+                    LinkText("Edit profile", { go("account") })
                 }
-            }, enabled = !action.busy && reply.isNotBlank()) { Text("Send reply") }
-            Failure(action.error)
-        }
-        Paged(model, "posts/$id/replies", emptyMap(), revision, "No replies yet.") { item ->
-            val author = item.getString("author")
-            Panel {
-                TextButton({ go("profile/$author") }) { Text("@$author") }
-                Text(item.getString("body"))
-                Text(time(item.optLong("created_at")), color = Muted, style = MaterialTheme.typography.labelMedium)
+                else -> {
+                    Input("Write a reply", reply, { reply = it }, 1000, multiline = true)
+                    Button({
+                        action.run {
+                            model.api.request("posts/$id/replies", "POST", json("body" to reply))
+                            reply = ""
+                            reload()
+                        }
+                    }, enabled = !action.busy && reply.isNotBlank()) { Text("Send reply") }
+                    Failure(action.error)
+                }
+            }
+            Paged(model, "posts/$id/replies", emptyMap(), revision, "No replies yet.") { item ->
+                val author = item.getString("author")
+                HorizontalDivider(color = Edge)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LinkText("@$author", { go("profile/$author") })
+                    Text("· " + time(item.optLong("created_at")), color = Muted, style = MaterialTheme.typography.labelMedium)
+                }
+                Text(item.getString("body"), color = Muted)
                 if (author == user.optString("username")) {
                     TextButton({ editor = ContentEditor("posts/$id/replies/" + item.getString("id"), null, item.getString("body")) }) {
                         Text("Edit or delete reply")

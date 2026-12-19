@@ -7,6 +7,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Typography
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,18 +48,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,7 +79,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -78,9 +90,20 @@ internal val Ink = Color(0xFF182923)
 internal val Muted = Color(0xFF53655A)
 internal val Green = Color(0xFF1B614B)
 internal val Tint = Color(0xFFE9F1E7)
+internal val LinkGreen = Color(0xFF19503E)
 internal val PageColor = Color(0xFFF5F7F0)
 internal val Edge = Color(0xFFDCE5D9)
-internal val CardShape = RoundedCornerShape(20.dp)
+internal val CardShape = RoundedCornerShape(15.dp)
+private val webTypography = Typography().let {
+    it.copy(
+        headlineMedium = it.headlineMedium.copy(fontSize = 29.sp, lineHeight = 33.sp, letterSpacing = (-0.045).em, fontWeight = FontWeight.Bold),
+        titleLarge = it.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.04).em, fontWeight = FontWeight.Bold),
+        titleMedium = it.titleMedium.copy(fontWeight = FontWeight.Bold),
+        bodyLarge = it.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+        bodyMedium = it.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp, letterSpacing = 0.sp),
+        labelLarge = it.labelLarge.copy(fontSize = 13.sp, letterSpacing = 0.sp),
+    )
+}
 private val palette = lightColorScheme(
     primary = Green, onPrimary = Color.White, secondaryContainer = Tint, onSecondaryContainer = Green,
     background = PageColor, onBackground = Ink, surface = Color.White, onSurface = Ink,
@@ -92,9 +115,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(
+            android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+        ))
         if (savedInstanceState == null) model.openLink(intent)
-        setContent { MaterialTheme(colorScheme = palette) { Tidderly(model) } }
+        setContent { MaterialTheme(colorScheme = palette, typography = webTypography) { Tidderly(model) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -157,9 +182,10 @@ internal class TidderlyModel(application: Application) : AndroidViewModel(applic
     }
 }
 
-private enum class Tab(val route: String, val title: String) {
-    HOME("home", "Home"), COMMUNITIES("communities", "Communities"), CREATE("create", "Create"),
-    MINGLE("mingle", "Mingle"), ACCOUNT("account", "Account")
+private enum class Tab(val route: String, val title: String, val symbol: Symbol) {
+    HOME("home", "Home", Symbol.Home), COMMUNITIES("communities", "Communities", Symbol.Explore),
+    CREATE("create", "Create", Symbol.Plus), MINGLE("mingle", "Mingle", Symbol.Mic),
+    ACCOUNT("account", "Account", Symbol.Profile)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -209,40 +235,60 @@ private fun Tidderly(model: TidderlyModel) {
     Scaffold(
         containerColor = PageColor,
         topBar = {
-            TopAppBar(
-                title = { Brand() },
-                navigationIcon = {
-                    if (tab == null) IconButton(onClick = { back() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
-            )
+            Column {
+                TopAppBar(
+                    title = { Brand { navigate("home") } },
+                    navigationIcon = {
+                        if (tab == null && routes.size > 1) IconButton(onClick = { back() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { navigate("account") },
+                            modifier = Modifier.semantics {
+                                contentDescription = "Open account"
+                            }) {
+                            Avatar(user.optString("avatar"), user.optString("gender"), size = 36.dp)
+                        }
+                    },
+                    expandedHeight = 54.dp,
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+                )
+                HorizontalDivider(color = Edge)
+            }
         },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                Tab.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = item == tab || item == Tab.COMMUNITIES && section in setOf("suggestions", "community") ||
-                            item == Tab.ACCOUNT && section == "profile" && id == user.optString("username"),
-                        onClick = {
-                            if (route != item.route) {
-                                if (route == Tab.MINGLE.route) model.mingle.reset()
-                                routes = if (item == Tab.HOME) arrayListOf(Tab.HOME.route)
-                                else arrayListOf(Tab.HOME.route, item.route)
+            Column(Modifier.background(Color.White)) {
+                HorizontalDivider(color = Edge)
+                BoxWithConstraints(Modifier.fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
+                    val labelSize = if (maxWidth < 350.dp) 9.sp else 10.sp
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                        Tab.entries.forEach { item ->
+                            val active = item == tab ||
+                                item == Tab.COMMUNITIES && section in setOf("suggestions", "community") ||
+                                item == Tab.ACCOUNT && section == "profile" && id == user.optString("username")
+                            val color = if (active) LinkGreen else Muted
+                            Column(
+                                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) SelectedTint else Color.Transparent)
+                                    .semantics { selected = active }
+                                    .clickable(role = Role.Tab) {
+                                        if (route != item.route) {
+                                            if (route == Tab.MINGLE.route) model.mingle.reset()
+                                            routes = if (item == Tab.HOME) arrayListOf(Tab.HOME.route)
+                                                else arrayListOf(Tab.HOME.route, item.route)
+                                        }
+                                    }.heightIn(min = 48.dp).padding(vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                LineIcon(item.symbol, color, 19.dp)
+                                Text(item.title, color = color, fontSize = labelSize, lineHeight = labelSize * 1.12f,
+                                    fontWeight = FontWeight.Bold)
                             }
-                        },
-                        icon = {
-                            when (item) {
-                                Tab.HOME -> Icon(Icons.Default.Home, null)
-                                Tab.COMMUNITIES -> Icon(Icons.Default.Search, null)
-                                Tab.CREATE -> Icon(Icons.Default.Add, null)
-                                Tab.MINGLE -> Microphone()
-                                Tab.ACCOUNT -> Icon(Icons.Default.Person, null)
-                            }
-                        },
-                        label = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
+                        }
+                    }
                 }
             }
         },
@@ -260,7 +306,7 @@ private fun Tidderly(model: TidderlyModel) {
                         "post" -> PostPage(model, id, revision, ::navigate, reload, ::back)
                         "mingle" -> MingleScreen(model, user) { navigate("account") }
                         "account" -> AccountScreen(model, user, ::navigate)
-                        "profile" -> ProfileScreen(model, id, revision)
+                        "profile" -> ProfileScreen(model, id, revision, ::navigate)
                     }
                 }
             }
@@ -269,17 +315,18 @@ private fun Tidderly(model: TidderlyModel) {
 }
 
 @Composable
-internal fun Brand() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun Brand(onClick: (() -> Unit)? = null) {
+    val action = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    Row(action, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Image(painterResource(R.drawable.tidderly_mark), null, Modifier.size(32.dp))
-        Text("Tidderly", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink)
+        Text("Tidderly", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Ink, letterSpacing = (-0.055).em)
     }
 }
 
 @Composable
-internal fun Page(content: @Composable ColumnScope.() -> Unit) {
+internal fun Page(maxWidth: androidx.compose.ui.unit.Dp = 640.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.widthIn(max = maxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         content = content,
     )
@@ -302,15 +349,22 @@ internal fun Failure(message: String) {
 internal fun Input(
     label: String, value: String, change: (String) -> Unit, max: Int = 1000,
     multiline: Boolean = false, type: KeyboardType = KeyboardType.Text,
+    placeholder: String = "", leadingIcon: (@Composable () -> Unit)? = null,
 ) {
-    OutlinedTextField(
-        value, { change(it.take(max)) }, Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        singleLine = !multiline, minLines = if (multiline) 3 else 1,
-        shape = RoundedCornerShape(14.dp),
-        visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = type),
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (leadingIcon == null) Text(label, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(
+            value, { change(it.take(max)) }, Modifier.fillMaxWidth().semantics { contentDescription = label },
+            placeholder = if (placeholder.isEmpty()) null else { { Text(placeholder) } },
+            leadingIcon = leadingIcon,
+            singleLine = !multiline, minLines = if (multiline) 3 else 1,
+            shape = RoundedCornerShape(9.dp),
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color(0xFFF8FAF7),
+                focusedContainerColor = Color(0xFFF8FAF7), unfocusedBorderColor = Edge),
+            visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = type),
+        )
+    }
 }
 
 @Composable
@@ -334,11 +388,19 @@ private fun AuthScreen(model: TidderlyModel) {
     }
     Scaffold(containerColor = PageColor) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-            Page {
-                Spacer(Modifier.height(18.dp))
+            Page(maxWidth = 440.dp) {
+                Spacer(Modifier.height(12.dp))
                 Brand()
-                Spacer(Modifier.height(10.dp))
-                Heading(title, if (recovering) "Use the recovery code saved from your account." else "Find your people. Join the conversation.")
+                if (!recovering) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Find your people.", style = MaterialTheme.typography.headlineMedium)
+                        Text("Join the conversation.", color = Green, style = MaterialTheme.typography.headlineMedium)
+                        Text("Explore your interests and get to know the people who share them.", color = Muted)
+                    }
+                }
+                Panel(padding = 16.dp) {
+                Heading(if (form == "signin") "Welcome back" else title,
+                    if (recovering) "Use the recovery code saved from your account." else "")
                 Input("Username", username, { username = it }, max = 24)
                 if (signup) Input("Email", email, { email = it }, max = 254, type = KeyboardType.Email)
                 if (recovering) Input("Recovery code", code, { code = it }, max = 80)
@@ -371,9 +433,10 @@ private fun AuthScreen(model: TidderlyModel) {
                 ) { Text(if (action.busy) "Please wait…" else title) }
                 if (!recovering && !signup) {
                     OutlinedButton({ change("signup") }, Modifier.fillMaxWidth(), enabled = !action.busy) { Text("Create account") }
-                    TextButton({ change("recover") }, enabled = !action.busy) { Text("Forgot your password?") }
+                    TextButton({ change("recover") }, enabled = !action.busy) { Text("Reset with a recovery code") }
                 } else {
                     TextButton({ change("signin") }, enabled = !action.busy) { Text("Back to sign in") }
+                }
                 }
             }
         }

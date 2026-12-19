@@ -4,15 +4,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,30 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-@Composable
-internal fun Microphone(modifier: Modifier = Modifier.size(24.dp)) {
-    val color = androidx.compose.material3.LocalContentColor.current
-    Canvas(modifier) {
-        val unit = size.width / 24f
-        val stroke = Stroke(1.8f * unit, cap = StrokeCap.Round)
-        drawRoundRect(color, Offset(9f * unit, 2.5f * unit), Size(6f * unit, 12f * unit),
-            CornerRadius(3f * unit), style = stroke)
-        drawArc(color, 0f, 180f, false, Offset(5f * unit, 5f * unit), Size(14f * unit, 13f * unit), style = stroke)
-        drawLine(color, Offset(12f * unit, 18f * unit), Offset(12f * unit, 22f * unit), 1.8f * unit, StrokeCap.Round)
-        drawLine(color, Offset(9f * unit, 22f * unit), Offset(15f * unit, 22f * unit), 1.8f * unit, StrokeCap.Round)
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MingleScreen(model: TidderlyModel, user: JSONObject, edit: () -> Unit) {
     val mingle = model.mingle
@@ -84,19 +67,15 @@ internal fun MingleScreen(model: TidderlyModel, user: JSONObject, edit: () -> Un
         return
     }
     val match = ui.match
+    val mic = when {
+        ui.phase == CallPhase.CONNECTED && !ui.muted -> "On"
+        ui.muted -> "Muted"
+        else -> "Off"
+    }
+    val actionShape = RoundedCornerShape(9.dp)
     Panel {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (match != null && (active || ui.phase == CallPhase.ENDED)) {
-                Avatar(gender = match.gender, size = 80.dp)
-                Text(countryName(match.country), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(match.gender, color = Muted)
-            } else {
-                Box(Modifier.size(108.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
-                    if (waiting) CircularProgressIndicator(Modifier.size(42.dp))
-                    else Microphone(Modifier.size(42.dp))
-                }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (waiting || connecting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Text(
                 when (ui.phase) {
                     CallPhase.IDLE -> "Ready to mingle?"
@@ -107,30 +86,55 @@ internal fun MingleScreen(model: TidderlyModel, user: JSONObject, edit: () -> Un
                 },
                 color = if (ui.phase == CallPhase.CONNECTED) Green else Ink,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
             )
-            if (ui.phase == CallPhase.IDLE) Text("Audio only", color = Muted)
-            Failure(micError)
-            if (ui.status.isNotEmpty()) Text(ui.status, color = Muted)
-            when {
-                waiting -> OutlinedButton(mingle::reset) { Text("Cancel") }
-                active -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(mingle::skip, enabled = !ui.safetyPending) { Text("Skip") }
-                        Button(mingle::disconnect, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                            Text("Disconnect")
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(mingle::toggleMute, enabled = !connecting) { Text(if (ui.muted) "Unmute" else "Mute") }
-                        OutlinedButton(mingle::toggleSpeaker, enabled = !connecting) { Text(if (ui.speaker) "Speaker on" else "Speaker") }
-                    }
+        }
+        if (match != null && (active || ui.phase == CallPhase.ENDED)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Avatar(gender = match.gender, size = 56.dp)
+                Column {
+                    Text(countryName(match.country), fontWeight = FontWeight.Bold)
+                    Text(match.gender, color = Muted)
                 }
-                else -> Button(::start, Modifier.fillMaxWidth(), enabled = !ui.safetyPending) { Text("Start mingling") }
             }
         }
+        val detail = when (ui.phase) {
+            CallPhase.IDLE -> "Allow microphone access when prompted."
+            CallPhase.STARTING, CallPhase.WAITING -> "Your microphone stays off until you connect."
+            CallPhase.CONNECTING -> "Setting up your audio connection."
+            CallPhase.CONNECTED -> "You’re in an audio-only conversation."
+            CallPhase.ENDED -> ""
+        }
+        if (detail.isNotEmpty()) Text(detail, color = Muted)
+        Row(
+            Modifier.background(Tint, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            LineIcon(Symbol.Mic, LinkGreen, 16.dp)
+            Text("Microphone", color = LinkGreen, style = MaterialTheme.typography.labelLarge)
+            Text(mic, color = LinkGreen, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+        }
+        Failure(micError)
+        if (ui.status.isNotEmpty()) Text(ui.status, color = Muted)
+        when {
+            waiting -> OutlinedButton(mingle::reset, shape = actionShape) { Text("Cancel") }
+            active -> {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(mingle::disconnect, shape = actionShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Disconnect") }
+                    OutlinedButton(mingle::skip, enabled = !ui.safetyPending, shape = actionShape) { Text("Skip") }
+                    OutlinedButton(mingle::toggleMute, enabled = !connecting, shape = actionShape) { Text(if (ui.muted) "Unmute" else "Mute") }
+                    OutlinedButton(mingle::toggleSpeaker, enabled = !connecting, shape = actionShape) { Text(if (ui.speaker) "Speaker on" else "Speaker") }
+                }
+            }
+            else -> Button(::start, enabled = !ui.safetyPending, shape = actionShape) { Text("Start mingling") }
+        }
+        if (match != null && ui.safetyAvailable && !ui.blocked) {
+            HorizontalDivider(color = Edge)
+            SafetyControls(mingle, ui)
+        }
     }
-    if (match != null && ui.safetyAvailable && !ui.blocked) SafetyControls(mingle, ui)
+    Text("Audio only. You can report or block a caller during or after a conversation.",
+        color = Muted, style = MaterialTheme.typography.bodySmall)
 }
 
 private val reasons = listOf(
