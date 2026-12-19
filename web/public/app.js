@@ -1,3 +1,4 @@
+import { accountDeletionInfo, recoveryForm } from './account-security.js';
 import { Mingle } from './mingle.js';
 import { accountPage, avatar, profileCard, resizedAvatar } from './profile.js';
 
@@ -83,7 +84,7 @@ function auth(signup = false) {
     <label>Password<input type="password" name="password" autocomplete="${signup ? 'new-password' : 'current-password'}" maxlength="128" ${signup ? 'minlength="12" aria-describedby="password-hint"' : ''} required></label>
     ${signup ? '<p id="password-hint" class="muted">Use at least 12 characters.</p>' : ''}
     <p class="form-error" role="alert" hidden></p><button class="button primary" type="submit">${signup ? 'Create account' : 'Sign in'}</button>
-    </form><p class="auth-switch">${signup ? 'Already have an account? <a href="#signin">Sign in</a>' : 'New to Tidderly? <a href="#signup">Create an account</a>'}</p></section>
+    </form>${signup ? '' : '<p class="auth-switch"><a href="#recover">Reset with a recovery code</a></p>'}<p class="auth-switch">${signup ? 'Already have an account? <a href="#signin">Sign in</a>' : 'New to Tidderly? <a href="#signup">Create an account</a>'}</p></section>
   </main>`;
 }
 function formatDate(epoch) {
@@ -91,14 +92,14 @@ function formatDate(epoch) {
 }
 function postCard(post, detail = false) {
   const id = escape(post.id);
-  return `<article class="card post"><div class="post-meta">
+  return `<article class="card post" data-post="${id}" data-community="${escape(post.community_slug)}"><div class="post-meta">
     <a class="post-community" href="#community/${escape(post.community_slug)}">${communityIcon(post)}${escape(post.community_name)}</a>
     <span><a class="author-link" href="#profile/${escape(post.author)}">@${escape(post.author)}</a> · ${formatDate(post.created_at)}</span></div>
     ${detail ? `<h1>${escape(post.title)}</h1>` : `<h2><a href="#post/${id}">${escape(post.title)}</a></h2>`}
     <p class="post-body">${escape(post.body)}</p><div class="post-actions">
     <button class="button pill" type="button" data-action="vote" data-id="${id}" aria-label="Upvote" aria-pressed="${Boolean(post.voted)}">${icon('up', 16)}<span>${post.votes}</span></button>
     ${detail ? `<span class="button pill reply-label">${icon('chat', 16)} ${post.replies} ${post.replies === 1 ? 'reply' : 'replies'}</span>`
-      : `<a class="button pill reply-label" href="#post/${id}">${icon('chat', 16)} ${post.replies} ${post.replies === 1 ? 'reply' : 'replies'}</a>`}</div></article>`;
+      : `<a class="button pill reply-label" href="#post/${id}">${icon('chat', 16)} ${post.replies} ${post.replies === 1 ? 'reply' : 'replies'}</a>`}${detail && user.username === post.author ? contentControls('post', post.id) : ''}</div></article>`;
 }
 function joinButton(c) {
   return `<button class="button secondary small" type="button" data-action="membership" data-id="${escape(c.slug)}" aria-pressed="${Boolean(c.joined)}"
@@ -173,9 +174,36 @@ function compose(selected) {
       <button class="button primary" type="submit">Publish post</button></div></form>`
       : empty('Join a community first', 'Choose where you want to post.', 'Explore communities', '#communities')}</section>`;
 }
-function replyCard(reply) {
-  return `<article class="reply"><div><a class="author-link" href="#profile/${escape(reply.author)}">@${escape(reply.author)}</a><span> · ${formatDate(reply.created_at)}</span></div><p>${escape(reply.body)}</p></article>`;
+function contentControls(kind, id) {
+  return `<button class="button secondary small" type="button" data-action="content-dialog" data-kind="${kind}" data-id="${escape(id)}">Edit ${kind}</button>
+    <button class="button secondary small" type="button" data-action="content-dialog" data-kind="${kind}" data-id="${escape(id)}" data-remove="true">Delete ${kind}</button>`;
 }
+
+function replyCard(reply) {
+  return `<article class="reply" data-reply="${escape(reply.id)}"><div><a class="author-link" href="#profile/${escape(reply.author)}">@${escape(reply.author)}</a><span> · ${formatDate(reply.created_at)}</span></div><p>${escape(reply.body)}</p>
+  ${user.username === reply.author ? `<div class="row">${contentControls('reply', reply.id)}</div>` : ''}</article>`;
+}
+
+function openContentDialog(button) {
+  const { kind, id, remove } = button.dataset;
+  const post = root.querySelector('[data-post]');
+  const reply = kind === 'reply' ? button.closest('[data-reply]') : null;
+  const title = post.querySelector('h1').textContent;
+  const body = reply ? reply.querySelector('p').textContent : post.querySelector('.post-body').textContent;
+  const dialog = root.querySelector('#content-dialog');
+  const route = '/posts/' + encodeURIComponent(post.dataset.post) + (reply ? '/replies/' + encodeURIComponent(id) : '');
+  const heading = (remove ? 'Delete ' : 'Edit ') + kind;
+  dialog.innerHTML = `<h2 id="content-dialog-title">${heading}</h2><form class="form" data-form="content"
+    data-endpoint="${escape(route)}" data-method="${remove ? 'DELETE' : 'PATCH'}" data-after="${remove && !reply ? '#community/' + escape(post.dataset.community) : ''}">
+    ${remove ? `<p class="muted">${reply ? 'This permanently deletes your reply.' : 'This permanently deletes your post and its replies.'}</p>` :
+      `${reply ? '' : `<label>Title<input name="title" maxlength="120" value="${escape(title)}" required></label>`}
+      <label>${reply ? 'Reply' : 'Post'}<textarea name="body" maxlength="${reply ? 1000 : 3000}" rows="4" required>${escape(body)}</textarea></label>`}
+    <p class="form-error" role="alert" hidden></p><div class="row">
+      <button class="button secondary" type="button" data-action="close-content-dialog">Cancel</button>
+      <button class="button ${remove ? 'danger' : 'primary'}" type="submit">${remove ? heading : 'Save changes'}</button></div></form>`;
+  dialog.showModal();
+}
+
 function thread(post, page) {
   const joined = communities.some(c => c.slug === post.community_slug && c.joined);
   return `<section class="narrow"><a class="back" href="#community/${escape(post.community_slug)}">${icon('back', 17)} ${escape(post.community_name)}</a>
@@ -186,7 +214,7 @@ function thread(post, page) {
       <p class="form-error" role="alert" hidden></p><button type="submit" class="button primary small">Send reply</button></form>`
       : `<p class="muted"><a href="#community/${escape(post.community_slug)}">Join this community</a> to reply.</p>`}
     <div id="reply-list">${page.items.length ? page.items.map(replyCard).join('') : '<p class="muted no-reply">No replies yet.</p>'}</div>
-    ${more('replies-more', page.next, post.id)}</section></section>`;
+    ${more('replies-more', page.next, post.id)}</section><dialog class="card mingle-dialog" id="content-dialog" aria-labelledby="content-dialog-title"></dialog></section>`;
 }
 
 async function render() {
@@ -196,6 +224,10 @@ async function render() {
     mingle = null;
   }
   const [page, id] = (location.hash.slice(1) || 'home').split('/');
+  if (page === 'delete-account' || (!user && page === 'recover')) {
+    root.innerHTML = `<main class="public-profile">${brand}${page === 'delete-account' ? accountDeletionInfo : recoveryForm}</main>`;
+    return;
+  }
   if (!user && page === 'profile') {
     try {
       const { profile } = await api('/profiles/' + encodeURIComponent(id));
@@ -296,6 +328,33 @@ root.addEventListener('submit', async event => {
         location.hash = 'home';
         break;
       }
+      case 'recover': {
+        await api('/recover', { method: 'POST', body });
+        signedOut();
+        feedback('Password reset. Sign in with your new password.');
+        break;
+      }
+      case 'make-recovery': {
+        const { code } = await api('/account/recovery', { method: 'POST', body });
+        form.reset();
+        form.querySelector('.recovery-value').textContent = code;
+        form.querySelector('.recovery-result').hidden = false;
+        break;
+      }
+      case 'delete-account': {
+        await api('/account', { method: 'DELETE', body });
+        signedOut();
+        feedback('Your account was deleted.');
+        break;
+      }
+      case 'content': {
+        await api(form.dataset.endpoint, { method: form.dataset.method, ...(form.dataset.method === 'PATCH' && { body }) });
+        form.closest('dialog').close();
+        if (form.dataset.after) location.hash = form.dataset.after;
+        else await render();
+        feedback(form.dataset.method === 'PATCH' ? 'Changes saved' : 'Deleted');
+        break;
+      }
       case 'profile': {
         const { photo, removePhoto, ...fields } = body;
         const source = photo?.size ? await resizedAvatar(photo) : removePhoto ? '' : user.avatar;
@@ -347,6 +406,13 @@ root.addEventListener('click', async event => {
     if (action === 'signout') {
       await api('/signout', { method: 'POST' });
       signedOut();
+    } else if (action === 'content-dialog') {
+      openContentDialog(button);
+    } else if (action === 'close-content-dialog') {
+      button.closest('dialog').close();
+    } else if (action === 'copy-recovery') {
+      await navigator.clipboard.writeText(root.querySelector('.recovery-value').textContent);
+      feedback('Recovery code copied');
     } else if (action === 'copy-profile') {
       const url = new URL('#profile/' + encodeURIComponent(id), location.href);
       await navigator.clipboard.writeText(url.href);

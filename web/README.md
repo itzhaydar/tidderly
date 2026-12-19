@@ -40,4 +40,10 @@ Mingle uses the `MINGLE` SQLite Durable Object binding for a shared matchmaking 
 
 Apply the D1 migration before deploying this Worker version. The Vercel gateway serves the ticket API, and browsers connect directly to the Worker for WebSockets. If you run a different Worker hostname, add its secure WebSocket origin to `connect-src` in `vercel.json`.
 
-For reliable cross-network calls and relay-only media, provision a Cloudflare Realtime TURN key and set the Worker secrets `MINGLE_TURN_KEY_ID` and `MINGLE_TURN_API_TOKEN`. The Worker exchanges these for short-lived browser credentials. Without both secrets the app uses Cloudflare STUN and direct peer connections. Some networks require TURN, and a direct call may expose network addresses to the other participant.
+For reliable cross-network calls and relay-only media, provision a Cloudflare Realtime TURN key and set the Worker secrets `MINGLE_TURN_KEY_ID` and `MINGLE_TURN_API_TOKEN`. The Worker exchanges both secrets for short-lived browser credentials and sends only TURN URLs in relay-only mode. If just one secret is present or the TURN endpoint is unavailable, Mingle reports a temporary outage instead of silently switching to direct calling. When neither secret is set the app uses Cloudflare STUN and direct peer connections. Some networks require TURN, and a direct call may expose network addresses to the other participant.
+
+## Account and content controls
+
+Account security provides a one-use password recovery code protected by the current password. Save the code while signed in. Resetting with it revokes all existing sessions and requires generating a replacement code. There is no email-based reset.
+
+Post and reply authors can edit or delete their own content. Account deletion requires the current password and username. It removes the account and its posts and replies. Replies to deleted posts are removed too. Communities already created remain. The public deletion instructions are at `/#delete-account`.

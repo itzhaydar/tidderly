@@ -239,3 +239,13 @@ img.avatar { display: block; object-fit: cover; }
 .mingle-identity { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .avatar.mingle-avatar { width: 56px; height: 56px; flex: none; }
 .mingle-identity .mingle-peer { margin: 0; }
+
+.standalone-card { display: grid; gap: 12px; }
+.standalone-card .button { justify-self: start; }
+.security-settings { margin-top: 13px; }
+.security-settings details { margin-top: 9px; padding: 9px 0; border-top: 1px solid var(--edge); }
+.security-settings summary { cursor: pointer; min-height: 36px; padding-top: 5px; font-weight: 750; }
+.security-settings .form { margin-top: 11px; }
+.security-settings .form button { justify-self: start; }
+.recovery-result { display: grid; gap: 6px; padding: 11px; background: var(--tint); border-radius: 9px; }
+.recovery-value { color: var(--ink); overflow-wrap: anywhere; user-select: all; }

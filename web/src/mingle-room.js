@@ -36,12 +36,24 @@ export class MingleRoom extends DurableObject {
   }
 
   async fetch(request) {
-    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
     const userId = request.headers.get('X-Mingle-User');
+    if (new URL(request.url).pathname === '/revoke' && request.method === 'POST' && userId) {
+      return this.run(() => {
+        const socket = this.find(userId);
+        if (socket) {
+          this.end(socket, socket.deserializeAttachment(), 'disconnected', false);
+          socket.close(1008, 'Session revoked');
+        }
+        return new Response(null, { status: 204 });
+      });
+    }
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
     const country = request.headers.get('X-Mingle-Country');
     const gender = request.headers.get('X-Mingle-Gender');
     if (!userId || !country || !gender) return new Response(null, { status: 401 });
-    return this.run(() => {
+    return this.run(async () => {
+      const active = await this.env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(userId).first();
+      if (!active) return new Response(null, { status: 401 });
       for (const socket of this.ctx.getWebSockets()) {
         const state = socket.deserializeAttachment();
         if (state && !state.country) socket.close(1012, 'Mingle updated');

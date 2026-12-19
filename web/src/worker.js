@@ -170,6 +170,86 @@ async function authenticate(request, db, signup) {
   return json({ user }, signup ? 201 : 200, { 'Set-Cookie': cookie(token, sessionLifetime, request) });
 }
 
+function passwordInput(input, key, min) {
+  const password = input[key];
+  if (typeof password !== 'string' || password.length < min || password.length > 128) {
+    throw new ApiError(400, min > 1 ? 'Use a password between 12 and 128 characters.' : 'Enter your password.');
+  }
+  return password;
+}
+
+async function requirePassword(db, user, input) {
+  const password = passwordInput(input, 'password', 1);
+  await authLimit(db, 'account-security:' + user.id, 8);
+  const record = await db.prepare('SELECT salt, password_hash FROM users WHERE id = ?').bind(user.id).first();
+  const hash = await passwordHash(password, record?.salt || '0'.repeat(32));
+  if (!record || !equalHash(hash, record.password_hash)) throw new ApiError(403, 'Incorrect password.');
+  await db.prepare('DELETE FROM auth_limits WHERE bucket = ?').bind(await digest('account-security:' + user.id)).run();
+  return record.password_hash;
+}
+
+async function createRecovery(request, db, user) {
+  const hash = await requirePassword(db, user, await readJson(request));
+  const code = random(24);
+  const result = await db.prepare(`
+    INSERT INTO account_recovery (user_id, code_hash)
+    SELECT id, ? FROM users WHERE id = ? AND password_hash = ?
+    ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash
+  `).bind(await digest(code), user.id, hash).run();
+  if (!result.meta.changes) throw new ApiError(409, 'Your password changed. Try again.');
+  return json({ code: code.toUpperCase().match(/.{8}/g).join('-') }, 201);
+}
+
+async function revokeMingle(env, userId) {
+  try {
+    await env.MINGLE.getByName('matchmaking').fetch(new Request('https://mingle.internal/revoke', {
+      method: 'POST', headers: { 'X-Mingle-User': userId }
+    }));
+  } catch (error) {
+    console.error('Could not close a Mingle socket after revoking sessions', error);
+  }
+}
+
+async function recoverAccount(request, db, env) {
+  const input = await readJson(request);
+  const username = field(input, 'username', 3, 24).toLowerCase();
+  const password = passwordInput(input, 'newPassword', 12);
+  const code = typeof input.code === 'string' ? input.code.toLowerCase().replace(/[ -]/g, '') : '';
+  await authLimit(db, 'recover-source:' + (request.headers.get('CF-Connecting-IP') || 'local'), 50);
+  await authLimit(db, 'recover:' + username, 8);
+  if (!/^[0-9a-f]{48}$/.test(code)) throw new ApiError(400, 'Enter the recovery code you saved.');
+  const hash = await digest(code);
+  const salt = random(16);
+  const key = 'SELECT r.user_id FROM account_recovery r JOIN users u ON u.id = r.user_id WHERE r.code_hash = ? AND u.username = ?';
+  const [changed] = await db.batch([
+    db.prepare(`UPDATE users SET salt = ?, password_hash = ? WHERE id = (${key}) RETURNING id`)
+      .bind(salt, await passwordHash(password, salt), hash, username),
+    db.prepare(`DELETE FROM sessions WHERE user_id = (${key})`).bind(hash, username),
+    db.prepare(`DELETE FROM mingle_tickets WHERE user_id = (${key})`).bind(hash, username),
+    db.prepare(`DELETE FROM account_recovery WHERE user_id = (${key})`).bind(hash, username)
+  ]);
+  if (!changed.results[0]) throw new ApiError(400, 'Username or recovery code is incorrect.');
+  await revokeMingle(env, changed.results[0].id);
+  return json({ reset: true });
+}
+
+async function deleteAccount(request, db, user, env) {
+  const input = await readJson(request);
+  if (input.confirm !== user.username) throw new ApiError(400, 'Type your username to confirm deletion.');
+  const hash = await requirePassword(db, user, input);
+  const owner = 'SELECT id FROM users WHERE id = ? AND password_hash = ?';
+  const result = await db.batch([
+    db.prepare(`DELETE FROM replies WHERE author_id = (${owner})`).bind(user.id, hash),
+    db.prepare(`DELETE FROM posts WHERE author_id = (${owner})`).bind(user.id, hash),
+    db.prepare(`DELETE FROM community_suggestions WHERE author_id = (${owner})
+      AND NOT EXISTS (SELECT 1 FROM communities c WHERE c.slug = community_suggestions.slug)`).bind(user.id, hash),
+    db.prepare('DELETE FROM users WHERE id = ? AND password_hash = ?').bind(user.id, hash)
+  ]);
+  if (!result.at(-1).meta.changes) throw new ApiError(409, 'Your password changed. Try again.');
+  await revokeMingle(env, user.id);
+  return json({ user: null }, 200, { 'Set-Cookie': cookie('', 0, request) });
+}
+
 const communityColumns = `c.*,
   (SELECT COUNT(*) FROM memberships WHERE community_slug = c.slug) AS members,
   EXISTS(SELECT 1 FROM memberships WHERE community_slug = c.slug AND user_id = ?) AS joined`;
@@ -233,11 +313,38 @@ async function communityRoute(db, user, slug, action, method) {
   throw new ApiError(405, 'Method not allowed.');
 }
 
-async function postRoute(request, url, db, user, id, action) {
+async function postRoute(request, url, db, user, id, action, replyId) {
   const post = await db.prepare(`SELECT ${postColumns} ${postTables} WHERE p.id = ?`).bind(user.id, id).first();
+  if (replyId && action !== 'replies') throw new ApiError(404, 'Page not found.');
   if (!post) throw new ApiError(404, 'Post not found.');
   const { method } = request;
   if (!action && method === 'GET') return json({ post });
+  if (!action && (method === 'PATCH' || method === 'DELETE')) {
+    if (post.author !== user.username) throw new ApiError(403, 'You can only change your own posts.');
+    if (method === 'DELETE') {
+      const result = await db.prepare('DELETE FROM posts WHERE id = ? AND author_id = ?').bind(id, user.id).run();
+      if (!result.meta.changes) throw new ApiError(404, 'Post not found.');
+      return json({ deleted: true });
+    }
+    const data = await readJson(request);
+    const result = await db.prepare('UPDATE posts SET title = ?, body = ? WHERE id = ? AND author_id = ?')
+      .bind(field(data, 'title', 1, 120), field(data, 'body', 1, 3000), id, user.id).run();
+    if (!result.meta.changes) throw new ApiError(404, 'Post not found.');
+    return json({ updated: true });
+  }
+  if (action === 'replies' && replyId) {
+    if (method !== 'PATCH' && method !== 'DELETE') throw new ApiError(405, 'Method not allowed.');
+    const reply = await db.prepare('SELECT author_id FROM replies WHERE id = ? AND post_id = ?').bind(replyId, id).first();
+    if (!reply) throw new ApiError(404, 'Reply not found.');
+    if (reply.author_id !== user.id) throw new ApiError(403, 'You can only change your own replies.');
+    const result = method === 'DELETE'
+      ? await db.prepare('DELETE FROM replies WHERE id = ? AND post_id = ? AND author_id = ?').bind(replyId, id, user.id).run()
+      : await db.prepare('UPDATE replies SET body = ? WHERE id = ? AND post_id = ? AND author_id = ?')
+        .bind(field(await readJson(request), 'body', 1, 1000), replyId, id, user.id).run();
+    if (!result.meta.changes) throw new ApiError(404, 'Reply not found.');
+    return json(method === 'DELETE' ? { deleted: true } : { updated: true });
+  }
+
   if (action === 'replies' && method === 'GET') {
     const offset = pageOffset(url);
     const { results } = await db.prepare(`
@@ -268,6 +375,7 @@ async function postRoute(request, url, db, user, id, action) {
 
 async function mingleTicket(db, user, url, env) {
   if (!user.country || !user.gender) throw new ApiError(403, 'Choose your country and gender in your profile before using Mingle.');
+  await authLimit(db, 'mingle-ticket:' + user.id, 30);
   let transport;
   try {
     transport = await mingleTransport(env);
@@ -315,6 +423,7 @@ export default {
       }
       if (pathname === '/api/signup' && method === 'POST') return await authenticate(request, db, true);
       if (pathname === '/api/signin' && method === 'POST') return await authenticate(request, db, false);
+      if (pathname === '/api/recover' && method === 'POST') return await recoverAccount(request, db, env);
       if (pathname === '/api/signout' && method === 'POST') {
         const token = sessionToken(request);
         if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await digest(token)).run();
@@ -330,6 +439,8 @@ export default {
       const user = await currentUser(request, db);
       if (pathname === '/api/session' && method === 'GET') return json({ user });
       if (!user) throw new ApiError(401, 'Sign in to continue.');
+      if (pathname === '/api/account/recovery' && method === 'POST') return await createRecovery(request, db, user);
+      if (pathname === '/api/account' && method === 'DELETE') return await deleteAccount(request, db, user, env);
       if (pathname === '/api/profile' && method === 'PUT') {
         const result = validateProfile(await readJson(request, 103_000));
         if (result.error) throw new ApiError(400, result.error);
@@ -356,8 +467,8 @@ export default {
       if (pathname === '/api/posts' && method === 'POST') return await createPost(request, db, user);
       const communityMatch = pathname.match(/^\/api\/communities\/([a-z0-9-]+)(?:\/(membership))?$/);
       if (communityMatch) return await communityRoute(db, user, communityMatch[1], communityMatch[2], method);
-      const postMatch = pathname.match(/^\/api\/posts\/([a-f0-9-]+)(?:\/(replies|vote))?$/);
-      if (postMatch) return await postRoute(request, url, db, user, postMatch[1], postMatch[2]);
+      const postMatch = pathname.match(/^\/api\/posts\/([a-f0-9-]+)(?:\/(replies|vote)(?:\/([a-f0-9-]+))?)?$/);
+      if (postMatch) return await postRoute(request, url, db, user, postMatch[1], postMatch[2], postMatch[3]);
       throw new ApiError(404, 'Page not found.');
     } catch (error) {
       if (error instanceof ApiError) return json({ error: error.message }, error.status);

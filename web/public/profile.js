@@ -1,5 +1,6 @@
 import { countries, genders } from './profile-options.js';
 import { illustratedAvatar } from './avatar.js';
+import { accountSecurity } from './account-security.js';
 
 const escape = text => String(text).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const names = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -39,7 +40,7 @@ export function accountPage(user, focus) {
       </fieldset>
       <p class="form-error" role="alert" hidden></p>
       <div class="row"><button class="button primary" type="submit">Save profile</button></div>
-    </form><div class="row account-footer"><button class="button secondary" type="button" data-action="signout">Sign out</button>
+    </form>${accountSecurity(user, escape)}<div class="row account-footer"><button class="button secondary" type="button" data-action="signout">Sign out</button>
     ${focus === 'mingle' ? '<a href="#mingle">Back to Mingle</a>' : ''}</div></section>`;
 }
 
