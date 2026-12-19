@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tidderly</string>
-    <string name="start_url" translatable="false">https://tidderly-web.vercel.app/</string>
-    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://tidderly-web.vercel.app\" }}]</string>
     <color name="tidderly_background">#f5f7f0</color>
     <color name="tidderly_mark_background">#142c27</color>
     <style name="TidderlyBaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">

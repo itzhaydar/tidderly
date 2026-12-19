@@ -1,47 +1,35 @@
 # Tidderly for Android
 
-Android uses a Trusted Web Activity to launch the production Tidderly app at `https://tidderly-web.vercel.app/`. It shares the responsive web UI, Cloudflare Worker, D1 accounts and posts, and Mingle WebRTC signaling and audio. It needs an internet connection and a current browser that supports Trusted Web Activities. Microphone access is requested by the web app only when you start Mingle.
+Tidderly is a native Kotlin and Jetpack Compose app for Android 8 and later. It shares accounts, profiles, communities, suggestions, posts, and replies with the website through the existing Cloudflare API. Mingle uses native WebRTC for audio and the same Cloudflare matchmaking and signaling as the web app.
 
-The application ID is `com.itzhaydar.tidderly`. The app targets Android 16 (API 36) and supports Android 8 and later.
+## Build and install
 
-## Install a debug APK
-
-Install JDK 17 or 21 and Android SDK Platform 36 with Build Tools 36.0.0. Set `ANDROID_HOME` to your SDK location or create a local `local.properties` with `sdk.dir` set to that location.
-
-From `mobile/`:
+From `mobile/`, use JDK 17 or 21 and Android SDK Platform 36.
 
 ```sh
-./gradlew :app:assembleDebug
+./gradlew :app:lintDebug :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-On Windows, use `gradlew.bat` where the examples say `./gradlew`. The debug APK opens a secure browser tab with a toolbar until its signing certificate is explicitly linked. Leave debug certificates out of the production association.
+Use `gradlew.bat` on Windows. The app supports ARM64, ARMv7, and x86-64. Open the app after installation and sign in with your Tidderly account.
 
-## Build the Play Store AAB
+## Sign the homepage APK
 
-Google Play uses an Android App Bundle (`.aab`). Create a private upload keystore once and back it up securely. You can create it in Android Studio with **Build → Generate Signed Bundle / APK → Android App Bundle → Create new**, then use the IDE to build, or configure the Gradle build using these environment variables:
+Set the following environment variables with the distribution signing key. Keep the keystore and credentials outside the repository.
 
-- `TIDDERLY_UPLOAD_KEYSTORE` — absolute path to the keystore.
-- `TIDDERLY_UPLOAD_STORE_PASSWORD` — keystore password.
-- `TIDDERLY_UPLOAD_KEY_ALIAS` — upload key alias.
-- `TIDDERLY_UPLOAD_KEY_PASSWORD` — key password.
-
-Set them in your shell or CI secret store. Keep keystores and passwords out of Git. Then run:
+- `TIDDERLY_UPLOAD_KEYSTORE`
+- `TIDDERLY_UPLOAD_STORE_PASSWORD`
+- `TIDDERLY_UPLOAD_KEY_ALIAS`
+- `TIDDERLY_UPLOAD_KEY_PASSWORD`
 
 ```sh
-./gradlew :app:bundleRelease
+./gradlew :app:assembleRelease
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Upload `app/build/outputs/bundle/release/app-release.aab` to Play Console’s internal testing track. A release built without the signing variables is unsigned and cannot be uploaded. Increase `versionCode` in `app/build.gradle` for each new Play upload.
+Use the existing distribution certificate for an in-place update. Increment `versionCode`, verify the signed release on Android, then replace the repository-root `Tidderly.apk` and update the download version in `index.html`.
 
-## Link the Android app to the website
+## Play Store
 
-Enable Play App Signing and copy the **SHA-256 fingerprint of the app signing certificate** from Play Console’s App integrity page. This is distinct from the upload certificate. From `mobile/`:
-
-```sh
-node scripts/set-app-links.mjs 'PASTE:THE:PLAY:APP:SIGNING:SHA256:FINGERPRINT:HERE'
-```
-
-Commit the updated `web/public/android-assetlinks.json` and wait for the web deployment. Verify `https://tidderly-web.vercel.app/.well-known/assetlinks.json` serves the matching package and fingerprint. The app can then launch fullscreen after the browser verifies the association. Until then, it uses the browser’s Custom Tab. If using a separate distribution signing certificate outside Play, add its fingerprint as a second argument only if you intend to trust that distribution on the same domain.
-
-For Play Console, the public account deletion instructions are at `https://tidderly-web.vercel.app/#delete-account`. Complete the Data safety form and provide a public privacy policy for the actual app before submitting. For device testing, try account creation, recovery, deleting a test account, and a two-person Mingle call across Wi-Fi and mobile data.
+Use the Play upload key with the same environment variables and run `./gradlew :app:bundleRelease`. Upload `app/build/outputs/bundle/release/app-release.aab` through Play Console. For verified App Links, run `node scripts/set-app-links.mjs FINGERPRINT` with the Play **app signing certificate** fingerprint, then deploy the updated `web/public/android-assetlinks.json`. The public account deletion page is `https://tidderly-web.vercel.app/#delete-account`.
