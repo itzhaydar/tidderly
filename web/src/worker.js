@@ -1,5 +1,5 @@
 import { mingleTransport } from './mingle-access.js';
-import { privateColumns, publicColumns, saveProfile, validateProfile } from './profile-store.js';
+import { getPublicProfile, privateColumns, saveProfile, validateProfile } from './profile-store.js';
 import { getSuggestions, suggest, vote } from './community-suggestions.js';
 export { MingleRoom } from './mingle-room.js';
 
@@ -323,7 +323,7 @@ export default {
       if (pathname === '/api/mingle/socket' && method === 'GET') return await mingleSocket(request, url, db, env);
       const publicProfile = pathname.match(/^\/api\/profiles\/([a-z0-9_]{3,24})$/);
       if (publicProfile && method === 'GET') {
-        const profile = await db.prepare(`SELECT ${publicColumns} FROM users WHERE username = ?`).bind(publicProfile[1]).first();
+        const profile = await getPublicProfile(db, publicProfile[1]);
         if (!profile) throw new ApiError(404, 'Profile not found.');
         return json({ profile });
       }

@@ -1,3 +1,5 @@
+import { illustratedAvatar } from './avatar.js';
+
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const micIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg>';
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -65,7 +67,7 @@ export class Mingle {
     this.status.textContent = title + (peer && active ? ' · ' + peer : '');
     this.content.innerHTML = `<section class="card box mingle-stage">
       <div class="mingle-title">${pending ? spinner : ''}<h2>${title}</h2></div>
-      ${peer && active ? `<p class="mingle-peer">${escape(peer)}</p>` : ''}
+      ${peer && active ? `<div class="mingle-identity">${illustratedAvatar(this.match, 'mingle-avatar')}<p class="mingle-peer">${escape(peer)}</p></div>` : ''}
       <p class="muted mingle-copy">${escape(phaseCopy)}</p>
       <div class="mingle-mic">${micIcon}<span>Microphone <strong>${mic}</strong></span></div>
       ${this.problem ? `<p class="form-error" role="alert">${escape(this.problem)}</p>` : ''}

@@ -235,3 +235,7 @@ img.avatar { display: block; object-fit: cover; }
   .hero-art { width: 100px; opacity: .34; }
   .hero h1 { font-size: clamp(27px, 8vw, 36px); }
 }
+
+.mingle-identity { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.avatar.mingle-avatar { width: 56px; height: 56px; flex: none; }
+.mingle-identity .mingle-peer { margin: 0; }

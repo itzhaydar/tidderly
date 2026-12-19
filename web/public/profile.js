@@ -1,4 +1,5 @@
 import { countries, genders } from './profile-options.js';
+import { illustratedAvatar } from './avatar.js';
 
 const escape = text => String(text).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 const names = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -9,7 +10,7 @@ export function avatar(profile, size = '') {
   const source = profile.avatar;
   return source && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(source)
     ? `<img class="avatar ${size}" src="${source}" alt="">`
-    : `<span class="avatar ${size}" aria-hidden="true">${escape(profile.username[0].toUpperCase())}</span>`;
+    : illustratedAvatar(profile, size);
 }
 
 export function profileCard(profile, isOwner) {
@@ -32,7 +33,7 @@ export function accountPage(user, focus) {
       ${user.avatar ? '<label class="checkbox"><input type="checkbox" name="removePhoto"> Remove current photo</label>' : ''}
       <label>Bio<textarea name="bio" rows="3" maxlength="280" placeholder="Tell people a little about yourself.">${escape(user.bio || '')}</textarea></label>
       <label>Website<input name="website" inputmode="url" maxlength="250" placeholder="example.com" value="${escape(user.website || '')}"></label>
-      <fieldset id="mingle-profile"><legend>Mingle details</legend><p class="muted">These appear only to the person you match with in Mingle.</p>
+      <fieldset id="mingle-profile"><legend>Mingle details</legend><p class="muted">Mingle shows your country and gender to your match. Your gender choice also sets your public default illustration until you upload a photo. Choose “Prefer not to say” for the neutral illustration.</p>
         <label>Country<select name="country"><option value="">Choose a country</option>${regions.map(([code,label]) => option(code,label,user.country)).join('')}</select></label>
         <label>Gender<select name="gender"><option value="">Choose an option</option>${genders.map(value => option(value,value,user.gender)).join('')}</select></label>
       </fieldset>

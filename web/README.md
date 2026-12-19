@@ -30,7 +30,7 @@ Sign-up uses a username, email, and password. Sign-in uses username and password
 
 ## Profiles and community suggestions
 
-Profile URLs use `/#profile/username`. Photos, bios, and website links are public. Country and gender are self-selected and shown to a Mingle partner only. A bio is required to reply. Mingle requires a country and a gender choice, including “Prefer not to say”.
+Profile URLs use `/#profile/username`. Photos, bios, and website links are public. Country and gender are self-selected. Mingle shows them with a default illustration. Public profiles use the illustration for the selected gender until a photo is uploaded. “Prefer not to say” and an unset gender use the neutral illustration. A bio is required to reply. Mingle requires a country and a gender choice, including “Prefer not to say”.
 
 Community suggestions become communities automatically on the tenth distinct vote. A D1 trigger makes the threshold atomic, and a database constraint limits each account to one vote per suggestion.
 

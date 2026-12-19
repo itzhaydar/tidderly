@@ -1,7 +1,12 @@
-import { countries, genders } from '../public/profile-options.js';
+import { countries, defaultAvatarFor, genders } from '../public/profile-options.js';
 
 export const privateColumns = 'users.id, users.username, users.bio, users.website, users.avatar, users.country, users.gender';
-export const publicColumns = 'username, bio, website, avatar';
+export async function getPublicProfile(db, username) {
+  const result = await db.prepare('SELECT username, bio, website, avatar, gender FROM users WHERE username = ?').bind(username).first();
+  if (!result) return null;
+  const { gender, ...profile } = result;
+  return { ...profile, ...(!profile.avatar && { defaultAvatar: defaultAvatarFor(gender) }) };
+}
 
 export function validateProfile(input) {
   const limits = { bio: 280, website: 250, avatar: 100_000, country: 2, gender: 20 };
