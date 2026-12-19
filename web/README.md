@@ -28,13 +28,11 @@ Tidderly production uses the Worker and D1 binding in `wrangler.jsonc`. The Verc
 
 Sign-up uses a username, email, and password. Sign-in uses username and password. Sessions expire and use HTTP-only cookies.
 
-## Profiles, suggestions, and email verification
+## Profiles and community suggestions
 
 Profile URLs use `/#profile/username`. Photos, bios, and website links are public. Country and gender are self-selected and shown to a Mingle partner only. A bio is required to reply. Mingle requires a country and a gender choice, including “Prefer not to say”.
 
 Community suggestions become communities automatically on the tenth distinct vote. A D1 trigger makes the threshold atomic, and a database constraint limits each account to one vote per suggestion.
-
-Resend is configured for low-volume verification mail. Verify a sender domain you control in Resend, then set `RESEND_API_KEY` and `EMAIL_FROM` as Worker secrets. Keep `APP_ORIGIN` set to the public web app URL. Once configured, new sign-ups receive a verification link and need verification to reply, vote on suggestions, or use Mingle. Earlier accounts retain access. Until the sender is configured, sign-up and sign-in work without verification.
 
 ## Mingle
 

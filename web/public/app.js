@@ -29,7 +29,6 @@ const communityIcon = c => {
 };
 let user;
 let communities = [];
-let emailAvailable = false;
 let activeRequest = 0;
 let noticeTimer;
 let mingle;
@@ -182,7 +181,6 @@ function thread(post, page) {
   return `<section class="narrow"><a class="back" href="#community/${escape(post.community_slug)}">${icon('back', 17)} ${escape(post.community_name)}</a>
     ${postCard(post, true)}<section class="card box replies"><h2>Replies</h2>
     ${joined && !user.bio ? '<p class="muted"><a href="#account">Add a bio</a> to reply.</p>'
-      : joined && needsEmail() ? '<p class="muted"><a href="#account">Verify your email</a> to reply.</p>'
       : joined ? `<form class="form reply-form" data-form="reply" data-id="${escape(post.id)}">
       <label>Write a reply<textarea name="body" rows="2" maxlength="1000" required></textarea></label>
       <p class="form-error" role="alert" hidden></p><button type="submit" class="button primary small">Send reply</button></form>`
@@ -191,7 +189,6 @@ function thread(post, page) {
     ${more('replies-more', page.next, post.id)}</section></section>`;
 }
 
-const needsEmail = () => emailAvailable && user?.email_verification_required && !user.email_verified;
 async function render() {
   const sequence = ++activeRequest;
   if (mingle) {
@@ -199,21 +196,6 @@ async function render() {
     mingle = null;
   }
   const [page, id] = (location.hash.slice(1) || 'home').split('/');
-  if (page === 'verify') {
-    root.innerHTML = '<main class="startup">' + loader + '</main>';
-    try {
-      await api('/verify', { method: 'POST', body: { token: id } });
-      const session = await api('/session');
-      user = session.user;
-      emailAvailable = session.emailAvailable;
-      if (user) await loadCommunities();
-      location.replace(user ? '#account' : '#signin');
-      feedback('Email verified');
-    } catch (error) {
-      if (sequence === activeRequest) root.innerHTML = '<main class="startup"><h1>Email verification</h1><p role="alert">' + escape(error.message) + '</p><a href="#account">Back to Tidderly</a></main>';
-    }
-    return;
-  }
   if (!user && page === 'profile') {
     try {
       const { profile } = await api('/profiles/' + encodeURIComponent(id));
@@ -228,10 +210,10 @@ async function render() {
     return;
   }
   if (page === 'mingle') {
-    if (!user.country || !user.gender || needsEmail()) {
+    if (!user.country || !user.gender) {
       shell(`<section class="narrow"><header class="page-heading"><h1>Mingle</h1><p>Meet someone new through a random voice conversation.</p></header>${empty(
-        needsEmail() ? 'Verify your email first' : 'Set up your Mingle details',
-        needsEmail() ? 'Open your account to request a verification link.' : 'Choose your country and gender. Only those details are shown to your match.',
+        'Set up your Mingle details',
+        'Choose your country and gender. Only those details are shown to your match.',
         'Go to your account', '#account/mingle'
       )}</section>`, 'mingle');
       return;
@@ -263,7 +245,7 @@ async function render() {
         const [detail, replies] = await Promise.all([api(endpoint), api(endpoint + '/replies')]);
         return thread(detail.post, replies);
       },
-      account: () => accountPage(user, emailAvailable, id)
+      account: () => accountPage(user, id)
     };
     const content = Object.hasOwn(pageQueries, page)
       ? await pageQueries[page]() : page === 'signin' || page === 'signup'
@@ -310,11 +292,6 @@ root.addEventListener('submit', async event => {
       case 'signin': {
         const result = await api('/' + form.dataset.form, { method: 'POST', body });
         user = result.user;
-        emailAvailable = result.emailAvailable;
-        if (form.dataset.form === 'signup' && emailAvailable) {
-          api('/verify/send', { method: 'POST' }).then(() => feedback('Check your email for a verification link'))
-            .catch(error => feedback(error.message));
-        }
         await loadCommunities();
         location.hash = 'home';
         break;
@@ -374,9 +351,6 @@ root.addEventListener('click', async event => {
       const url = new URL('#profile/' + encodeURIComponent(id), location.href);
       await navigator.clipboard.writeText(url.href);
       feedback('Profile link copied');
-    } else if (action === 'verify-email') {
-      await api('/verify/send', { method: 'POST' });
-      feedback('Verification link sent. Check your email.');
     } else if (action === 'suggestion-vote') {
       const result = await api('/suggestions/' + encodeURIComponent(id) + '/vote', { method: 'PUT' });
       if (result.created) await loadCommunities();
@@ -429,7 +403,6 @@ window.addEventListener('hashchange', async () => {
 try {
   const session = await api('/session');
   user = session.user;
-  emailAvailable = session.emailAvailable;
   if (user) await loadCommunities();
   await render();
 } catch (error) {

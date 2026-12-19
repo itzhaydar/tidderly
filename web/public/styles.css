@@ -225,7 +225,7 @@ img.avatar { display: block; object-fit: cover; }
 .profile-form legend { font-weight: 750; padding-inline: 4px; }
 .profile-form .checkbox { display: flex; align-items: center; font-weight: 500; }
 .checkbox input { width: 18px; min-height: 18px; }
-.account-verified, .suggestion-status { color: #285f49; font-size: 13px; font-weight: 750; }
+.suggestion-status { color: #285f49; font-size: 13px; font-weight: 750; }
 .suggestion-list { margin-top: 12px; }
 .suggestion-card h2 { font-size: 19px; }
 .suggestion-card p { margin-top: 5px; color: var(--muted); overflow-wrap: anywhere; }

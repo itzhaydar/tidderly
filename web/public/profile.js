@@ -23,10 +23,8 @@ export function profileCard(profile, isOwner) {
       ${isOwner ? '<a class="button primary" href="#account">Edit profile</a>' : ''}</div>
     </div></div></section>`;
 }
-export function accountPage(user, emailAvailable, focus) {
+export function accountPage(user, focus) {
   const name = escape(user.username);
-  const verify = user.email_verified ? '<span class="account-verified">Email verified</span>' : emailAvailable
-    ? '<button class="button secondary" type="button" data-action="verify-email">Send verification email</button>' : '';
   return `<section class="narrow"><header class="page-heading"><h1>Edit profile</h1><p>Choose what you share with the Tidderly community.</p></header>
     <form class="card form box profile-form" data-form="profile">
       <div class="row profile-current">${avatar(user, 'avatar-large')}<div><h2>@${name}</h2><a href="#profile/${name}">View public profile</a></div></div>
@@ -39,7 +37,7 @@ export function accountPage(user, emailAvailable, focus) {
         <label>Gender<select name="gender"><option value="">Choose an option</option>${genders.map(value => option(value,value,user.gender)).join('')}</select></label>
       </fieldset>
       <p class="form-error" role="alert" hidden></p>
-      <div class="row"><button class="button primary" type="submit">Save profile</button>${verify ? '<div class="email-action">'+verify+'</div>' : ''}</div>
+      <div class="row"><button class="button primary" type="submit">Save profile</button></div>
     </form><div class="row account-footer"><button class="button secondary" type="button" data-action="signout">Sign out</button>
     ${focus === 'mingle' ? '<a href="#mingle">Back to Mingle</a>' : ''}</div></section>`;
 }

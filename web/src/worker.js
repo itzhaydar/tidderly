@@ -1,5 +1,5 @@
 import { mingleTransport } from './mingle-access.js';
-import { emailAvailable, needsVerification, privateColumns, publicColumns, saveProfile, sendVerification, validateProfile } from './profile-store.js';
+import { privateColumns, publicColumns, saveProfile, validateProfile } from './profile-store.js';
 import { getSuggestions, suggest, vote } from './community-suggestions.js';
 export { MingleRoom } from './mingle-room.js';
 
@@ -112,7 +112,7 @@ async function authLimit(db, key, limit) {
   if (row.hits > limit) throw new ApiError(429, 'Too many attempts. Try again in a few minutes.');
 }
 
-async function authenticate(request, db, env, signup) {
+async function authenticate(request, db, signup) {
   const data = await readJson(request);
   // Older clients may still have the email-based sign-in form open.
   const legacy = !signup && data.username === undefined && typeof data.email === 'string';
@@ -142,8 +142,8 @@ async function authenticate(request, db, env, signup) {
     id = crypto.randomUUID();
     const salt = random(16);
     writes.push(db.prepare(
-      'INSERT INTO users (id, email, username, salt, password_hash, email_verification_required) VALUES (?, ?, ?, ?, ?, ?)'
-    ).bind(id, email, username, salt, await passwordHash(password, salt), Number(emailAvailable(env))));
+      'INSERT INTO users (id, email, username, salt, password_hash) VALUES (?, ?, ?, ?, ?)'
+    ).bind(id, email, username, salt, await passwordHash(password, salt)));
   } else {
     const record = await db.prepare('SELECT id, salt, password_hash FROM users WHERE ' + (legacy ? 'email' : 'username') + ' = ?')
       .bind(legacy ? email : username).first();
@@ -167,42 +167,7 @@ async function authenticate(request, db, env, signup) {
     throw error;
   }
   const user = await db.prepare(`SELECT ${privateColumns} FROM users WHERE id = ?`).bind(id).first();
-  return json({ user, emailAvailable: emailAvailable(env) }, signup ? 201 : 200, { 'Set-Cookie': cookie(token, sessionLifetime, request) });
-}
-
-async function requestVerification(db, user, env) {
-  if (!emailAvailable(env)) throw new ApiError(503, 'Email verification is not available yet.');
-  if (user.email_verified) throw new ApiError(409, 'Your email is already verified.');
-  const record = await db.prepare('SELECT email FROM users WHERE id = ?').bind(user.id).first();
-  const token = random(32);
-  const hash = await digest(token);
-  const sent = now();
-  const written = await db.prepare(`
-    INSERT INTO verification_tokens VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET token_hash = excluded.token_hash, sent_at = excluded.sent_at, expires_at = excluded.expires_at
-    WHERE verification_tokens.sent_at <= ?
-  `).bind(user.id, hash, sent, sent + 1800, sent - 60).run();
-  if (!written.meta.changes) throw new ApiError(429, 'Wait one minute before requesting another link.');
-  try {
-    await sendVerification(env, record.email, token);
-  } catch (error) {
-    console.error('Verification email failed', error.message);
-    await db.prepare('DELETE FROM verification_tokens WHERE token_hash = ?').bind(hash).run();
-    throw new ApiError(502, 'Could not send the verification email. Try again.');
-  }
-  return json({ sent: true });
-}
-
-async function confirmVerification(request, db) {
-  const { token } = await readJson(request);
-  if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new ApiError(400, 'Invalid verification link.');
-  const hash = await digest(token);
-  const [updated] = await db.batch([
-    db.prepare('UPDATE users SET email_verified = 1 WHERE id = (SELECT user_id FROM verification_tokens WHERE token_hash = ? AND expires_at > ?)').bind(hash, now()),
-    db.prepare('DELETE FROM verification_tokens WHERE token_hash = ?').bind(hash)
-  ]);
-  if (!updated.meta.changes) throw new ApiError(400, 'This verification link expired or was already used.');
-  return json({ verified: true });
+  return json({ user }, signup ? 201 : 200, { 'Set-Cookie': cookie(token, sessionLifetime, request) });
 }
 
 const communityColumns = `c.*,
@@ -268,7 +233,7 @@ async function communityRoute(db, user, slug, action, method) {
   throw new ApiError(405, 'Method not allowed.');
 }
 
-async function postRoute(request, url, db, user, id, action, env) {
+async function postRoute(request, url, db, user, id, action) {
   const post = await db.prepare(`SELECT ${postColumns} ${postTables} WHERE p.id = ?`).bind(user.id, id).first();
   if (!post) throw new ApiError(404, 'Post not found.');
   const { method } = request;
@@ -284,7 +249,6 @@ async function postRoute(request, url, db, user, id, action, env) {
   }
   if (action === 'replies' && method === 'POST') {
     if (!user.bio) throw new ApiError(403, 'Add a bio to your profile before replying.');
-    if (needsVerification(user, env)) throw new ApiError(403, 'Verify your email before replying.');
     const body = field(await readJson(request), 'body', 1, 1000);
     const reply = { id: crypto.randomUUID(), body, created_at: now(), author: user.username };
     const result = await db.prepare(`
@@ -304,7 +268,6 @@ async function postRoute(request, url, db, user, id, action, env) {
 
 async function mingleTicket(db, user, url, env) {
   if (!user.country || !user.gender) throw new ApiError(403, 'Choose your country and gender in your profile before using Mingle.');
-  if (needsVerification(user, env)) throw new ApiError(403, 'Verify your email before using Mingle.');
   let transport;
   try {
     transport = await mingleTransport(env);
@@ -350,15 +313,14 @@ export default {
         const origin = request.headers.get('Origin');
         if (origin !== url.origin && origin !== env.APP_ORIGIN) throw new ApiError(403, 'Origin not allowed.');
       }
-      if (pathname === '/api/signup' && method === 'POST') return await authenticate(request, db, env, true);
-      if (pathname === '/api/signin' && method === 'POST') return await authenticate(request, db, env, false);
+      if (pathname === '/api/signup' && method === 'POST') return await authenticate(request, db, true);
+      if (pathname === '/api/signin' && method === 'POST') return await authenticate(request, db, false);
       if (pathname === '/api/signout' && method === 'POST') {
         const token = sessionToken(request);
         if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await digest(token)).run();
         return json({ user: null }, 200, { 'Set-Cookie': cookie('', 0, request) });
       }
       if (pathname === '/api/mingle/socket' && method === 'GET') return await mingleSocket(request, url, db, env);
-      if (pathname === '/api/verify' && method === 'POST') return await confirmVerification(request, db);
       const publicProfile = pathname.match(/^\/api\/profiles\/([a-z0-9_]{3,24})$/);
       if (publicProfile && method === 'GET') {
         const profile = await db.prepare(`SELECT ${publicColumns} FROM users WHERE username = ?`).bind(publicProfile[1]).first();
@@ -366,9 +328,8 @@ export default {
         return json({ profile });
       }
       const user = await currentUser(request, db);
-      if (pathname === '/api/session' && method === 'GET') return json({ user, emailAvailable: emailAvailable(env) });
+      if (pathname === '/api/session' && method === 'GET') return json({ user });
       if (!user) throw new ApiError(401, 'Sign in to continue.');
-      if (pathname === '/api/verify/send' && method === 'POST') return await requestVerification(db, user, env);
       if (pathname === '/api/profile' && method === 'PUT') {
         const result = validateProfile(await readJson(request, 103_000));
         if (result.error) throw new ApiError(400, result.error);
@@ -382,7 +343,6 @@ export default {
       }
       const proposal = pathname.match(/^\/api\/suggestions\/([a-z0-9-]+)\/vote$/);
       if (proposal && method === 'PUT') {
-        if (needsVerification(user, env)) throw new ApiError(403, 'Verify your email before voting.');
         const result = await vote(db, user, proposal[1]);
         if (!result) throw new ApiError(404, 'Suggestion not found.');
         return json(result);
@@ -397,7 +357,7 @@ export default {
       const communityMatch = pathname.match(/^\/api\/communities\/([a-z0-9-]+)(?:\/(membership))?$/);
       if (communityMatch) return await communityRoute(db, user, communityMatch[1], communityMatch[2], method);
       const postMatch = pathname.match(/^\/api\/posts\/([a-f0-9-]+)(?:\/(replies|vote))?$/);
-      if (postMatch) return await postRoute(request, url, db, user, postMatch[1], postMatch[2], env);
+      if (postMatch) return await postRoute(request, url, db, user, postMatch[1], postMatch[2]);
       throw new ApiError(404, 'Page not found.');
     } catch (error) {
       if (error instanceof ApiError) return json({ error: error.message }, error.status);
